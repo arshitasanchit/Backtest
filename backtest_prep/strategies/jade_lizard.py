@@ -1,6 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
+from ..greeks import black_scholes_delta
 from ..models import ChainSnapshot, Trade
 from .common import EntryLeg, EntrySelection, settle_selection
 
@@ -24,11 +25,31 @@ def _days_to_expiry(snapshot: ChainSnapshot) -> int:
     return (expiry_date - entry_date).days
 
 
-def _closest_quote(quotes, delta: float):
+def _closest_quote(quotes, delta: float, absolute: bool = False):
     candidates = [quote for quote in quotes if quote.delta is not None]
     if not candidates:
         return None
+    if absolute:
+        return min(candidates, key=lambda quote: (abs(abs(quote.delta) - delta), quote.strike))
     return min(candidates, key=lambda quote: (abs(quote.delta - delta), quote.strike))
+
+
+def _with_estimated_deltas(snapshot: ChainSnapshot, quotes):
+    enriched = []
+    for quote in quotes:
+        if quote.delta is None and quote.iv is not None:
+            delta = black_scholes_delta(
+                snapshot.spot,
+                quote.strike,
+                snapshot.expiry,
+                snapshot.timestamp,
+                quote.iv,
+                quote.option_type,
+            )
+            if delta is not None:
+                quote = replace(quote, delta=delta)
+        enriched.append(quote)
+    return enriched
 
 
 def select_jade_lizard(
@@ -39,9 +60,9 @@ def select_jade_lizard(
     days_to_expiry = _days_to_expiry(snapshot)
     if days_to_expiry < 0 or days_to_expiry > parameters.max_days_to_expiry:
         return None
-    puts = [quote for quote in snapshot.quotes if quote.option_type == "PE"]
-    calls = [quote for quote in snapshot.quotes if quote.option_type == "CE"]
-    short_put = _closest_quote(puts, parameters.put_delta)
+    puts = _with_estimated_deltas(snapshot, [quote for quote in snapshot.quotes if quote.option_type == "PE"])
+    calls = _with_estimated_deltas(snapshot, [quote for quote in snapshot.quotes if quote.option_type == "CE"])
+    short_put = _closest_quote(puts, parameters.put_delta, absolute=True)
     short_call = _closest_quote(calls, parameters.call_delta)
     if short_put is None or short_call is None:
         return None

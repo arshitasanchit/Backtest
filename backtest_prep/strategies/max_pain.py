@@ -26,19 +26,24 @@ def calculate_max_pain(snapshot: ChainSnapshot) -> float:
     return min(pain_by_strike, key=lambda item: (item[0], item[1]))[1]
 
 
-def _entry_window(snapshot: ChainSnapshot) -> bool:
+def _entry_window(snapshot: ChainSnapshot, allow_late_entry: bool = False) -> bool:
     entry_date = date.fromisoformat(snapshot.timestamp[:10])
     expiry_date = date.fromisoformat(snapshot.expiry)
     days_to_expiry = (expiry_date - entry_date).days
-    return snapshot.timestamp.endswith("15:00") and 3 <= days_to_expiry <= 15
+    if allow_late_entry:
+        time_matches = "15:00" <= snapshot.timestamp[11:16] <= "15:30"
+    else:
+        time_matches = snapshot.timestamp[11:16] == "15:00"
+    return time_matches and 3 <= days_to_expiry <= 15
 
 
 def select_max_pain_call(
     snapshot: ChainSnapshot,
     lot_size: int,
     include_optional_put: bool = False,
+    allow_late_entry: bool = False,
 ) -> EntrySelection | None:
-    if not _entry_window(snapshot):
+    if not _entry_window(snapshot, allow_late_entry):
         return None
     max_pain = calculate_max_pain(snapshot)
     calls = [quote for quote in snapshot.quotes if quote.option_type == "CE" and quote.strike >= max_pain * 1.05]

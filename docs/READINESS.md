@@ -2,7 +2,7 @@
 
 ## Jade Lizard
 
-Status: entry-selection and explicit-entry/exit settlement harness prepared. Real backtest is blocked pending authorized monthly NIFTY option chains with delta, bid/ask, expiry and lot data. Target and stop execution semantics must be confirmed before claiming reproduction of the published result.
+Status: entry-selection, settlement and a bounded Chiraga modelled research run are prepared. Exact published-backtest reproduction remains blocked pending authorized monthly NIFTY option chains with delta, bid/ask, expiry and lot data. Target and stop execution semantics must be confirmed before claiming reproduction of the published result. See `docs/CHIRAGA_RESEARCH.md`.
 
 Implemented input rules:
 
@@ -13,7 +13,7 @@ Implemented input rules:
 
 ## Max Pain Call Writing
 
-Status: max-pain calculation, entry-window filtering, call selection and explicit-entry/exit settlement harness prepared. Real backtest is blocked pending authorized OI chains and executable quotes.
+Status: max-pain calculation, entry-window filtering, call selection, settlement and a bounded Chiraga modelled research run are prepared. Exact published-backtest reproduction remains blocked pending authorized OI chains and executable quotes. See `docs/CHIRAGA_RESEARCH.md`.
 
 Implemented input rules:
 
@@ -37,4 +37,4 @@ A real backtest remains blocked until the complete post-surge/Omega direction ru
 
 ## Verification boundary
 
-Synthetic tests check harness mechanics only. They do not verify any published 100% claim. Bhairava is skipped. Real backtests for Jade Lizard and Max Pain start only after authorized raw data is available.
+Synthetic tests check harness mechanics only. They do not verify any published 100% claim. Bhairava is skipped. Chiraga modelled research results are documented in `docs/CHIRAGA_RESEARCH.md`; exact published-backtest reproduction still requires authorized raw data.

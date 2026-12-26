@@ -9,26 +9,33 @@ class Quote:
     expiry: str
     strike: float
     option_type: str
-    bid: float
-    ask: float
+    bid: Optional[float] = None
+    ask: Optional[float] = None
     last: Optional[float] = None
     oi: int = 0
     volume: int = 0
     delta: Optional[float] = None
+    iv: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.option_type not in {"CE", "PE"}:
             raise ValueError("option_type must be CE or PE")
         if self.strike <= 0:
             raise ValueError("strike must be positive")
-        if self.bid < 0 or self.ask < 0:
+        if self.bid is not None and self.bid < 0 or self.ask is not None and self.ask < 0:
             raise ValueError("prices cannot be negative")
+        if self.bid is None and self.ask is None and self.last is None:
+            raise ValueError("a price is required")
         if self.oi < 0 or self.volume < 0:
             raise ValueError("oi and volume cannot be negative")
 
     @property
     def mid(self) -> float:
-        return (self.bid + self.ask) / 2
+        if self.bid is not None and self.ask is not None:
+            return (self.bid + self.ask) / 2
+        if self.last is not None:
+            return self.last
+        raise ValueError("mid requires bid/ask or last price")
 
 
 @dataclass(frozen=True)

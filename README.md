@@ -9,8 +9,10 @@ This repository prepares a standard-library Python harness for rule-based option
 - Net P&L, win-rate, drawdown, and profit-factor metrics
 - CLI validation and metrics commands
 - Jade Lizard and Max Pain entry-selection/settlement harnesses
+- Chiraga Parquet adapter, IV-based delta estimation and event-driven research runner
 - Bhairava skipped for this run because complete rules and raw data are missing
 - Strategy readiness notes in `docs/READINESS.md`
+- Chiraga research results and assumptions in `docs/CHIRAGA_RESEARCH.md`
 
 ## Commands
 
@@ -18,10 +20,13 @@ This repository prepares a standard-library Python harness for rule-based option
 python3 -m unittest discover -s tests -v
 PYTHONPATH=. python3 -m backtest_prep validate-quotes data/example_quotes.csv
 PYTHONPATH=. python3 -m backtest_prep metrics data/example_trades.csv
+PYTHONPATH=. python3 -m backtest_prep research /path/to/chiraga/parquet --output results.json
 ```
+
+The research command requires `pyarrow` in the Python environment. It reads Parquet files from a local directory and writes full trade-level JSON results.
 
 The example files are intentionally not included because real market data must be authorized and supplied separately.
 
 ## Status
 
-Bhairava is skipped for this run. Real backtests for Jade Lizard and Max Pain Call Writing have not started because authorized raw data is still required. Synthetic tests validate harness behavior only.
+Bhairava is skipped for this run. A bounded Chiraga research backtest has been run for Jade Lizard and Max Pain Call Writing; see `docs/CHIRAGA_RESEARCH.md`. These are modelled LTP/IV-based results, not exact reproductions of the published claims. Synthetic tests validate harness behavior only.
