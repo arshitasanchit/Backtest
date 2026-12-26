@@ -11,6 +11,7 @@ This repository prepares a standard-library Python harness for rule-based option
 - Jade Lizard and Max Pain entry-selection/settlement harnesses
 - Chiraga Parquet adapter, IV-based delta estimation and event-driven research runner
 - Published-backtest ledger and cost validator with `verify-published` CLI command
+- Official NSE UDiFF contract checks and a bounded EOD-proxy verifier with `verify-nse-contracts` and `verify-nse-eod` commands
 - Bhairava skipped for this run because complete rules and raw data are missing
 - Strategy readiness notes in `docs/READINESS.md`
 - Chiraga research results and assumptions in `docs/CHIRAGA_RESEARCH.md`
@@ -22,6 +23,8 @@ python3 -m unittest discover -s tests -v
 PYTHONPATH=. python3 -m backtest_prep validate-quotes data/example_quotes.csv
 PYTHONPATH=. python3 -m backtest_prep metrics data/example_trades.csv
 PYTHONPATH=. python3 -m backtest_prep verify-published /path/to/published-strategy.json --published-after-costs 9990
+PYTHONPATH=. python3 -m backtest_prep verify-nse-contracts /path/to/published-strategy.json /path/to/nse-udiff
+PYTHONPATH=. python3 -m backtest_prep verify-nse-eod /path/to/max-pain.json /path/to/nse-udiff
 PYTHONPATH=. python3 -m backtest_prep research /path/to/chiraga/parquet --output results.json
 ```
 
@@ -31,4 +34,4 @@ The example files are intentionally not included because real market data must b
 
 ## Status
 
-Bhairava is skipped for this run. A bounded Chiraga research backtest has been run for Jade Lizard and Max Pain Call Writing; see `docs/CHIRAGA_RESEARCH.md`. Published Quantsapp ledger and cost reconciliation is documented in `docs/PUBLISHED_VERIFICATION.md`. These are modelled LTP/IV-based results and public-payload checks, not exact reproductions of the published claims. Synthetic tests validate harness behavior only.
+Bhairava is skipped for this run. A bounded Chiraga research backtest has been run for Jade Lizard and Max Pain Call Writing; see `docs/CHIRAGA_RESEARCH.md`. Published Quantsapp ledger and cost reconciliation is documented in `docs/PUBLISHED_VERIFICATION.md`. Official NSE contract checks and the Max Pain EOD-proxy results are documented in `docs/NSE_EOD_VERIFICATION.md`. These are modelled LTP/IV-based results, public-payload checks and EOD proxies, not exact reproductions of the published claims. Synthetic tests validate harness behavior only.

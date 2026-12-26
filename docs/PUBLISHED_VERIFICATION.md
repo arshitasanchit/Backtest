@@ -1,6 +1,6 @@
 # Published backtest verification
 
-This document reconciles public Quantsapp strategy payloads with the repository's published-backtest validator. It does not claim independent raw-market-data reproduction.
+This document reconciles public Quantsapp strategy payloads with the repository's published-backtest validator. It does not claim independent raw-market-data reproduction. Official NSE contract checks and the bounded EOD proxy are documented in `NSE_EOD_VERIFICATION.md`.
 
 ## Sources
 

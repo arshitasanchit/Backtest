@@ -14,7 +14,7 @@ The repository does not include an explicit license. This is research use only; 
 
 ## Model assumptions
 
-- Monthly expiry is inferred as the last Tuesday of the entry month, or the next month after that expiry.
+- Monthly expiry is inferred as the last Tuesday of the entry month, or the next month after that expiry. This is only a research assumption: official NSE data shows holiday-shifted expiries such as 2026-03-30, so production verification must use the official contract calendar instead.
 - Entry uses the first available snapshot in the scheduled window: Jade 09:30–10:00 and Max Pain 15:00–15:30 IST. The actual timestamp is retained.
 - Chiraga LTP is the fill price because bid/ask quotes are unavailable.
 - Missing delta is estimated from IV using Black-Scholes with a 6.5% risk-free rate and zero dividend yield. August delta values, when present, are used directly.
