@@ -13,7 +13,7 @@ This repository prepares a standard-library Python harness for rule-based option
 - Published-backtest ledger and cost validator with `verify-published` CLI command
 - Official NSE UDiFF contract checks and a bounded EOD-proxy verifier with `verify-nse-contracts` and `verify-nse-eod` commands
 - Bhairava skipped for this run because complete rules and raw data are missing
-- Strategy readiness notes in `docs/READINESS.md`
+- Strategy readiness notes in `docs/READINESS.md` and categorized status folders in `docs/strategy_status/`
 - Chiraga research results and assumptions in `docs/CHIRAGA_RESEARCH.md`
 
 ## Commands
@@ -34,4 +34,4 @@ The example files are intentionally not included because real market data must b
 
 ## Status
 
-Bhairava is skipped for this run. A bounded Chiraga research backtest has been run for Jade Lizard and Max Pain Call Writing; see `docs/CHIRAGA_RESEARCH.md`. Published Quantsapp ledger and cost reconciliation is documented in `docs/PUBLISHED_VERIFICATION.md`. Official NSE contract checks and the Max Pain EOD-proxy results are documented in `docs/NSE_EOD_VERIFICATION.md`. These are modelled LTP/IV-based results, public-payload checks and EOD proxies, not exact reproductions of the published claims. Synthetic tests validate harness behavior only.
+Strategy statuses are categorized in `docs/strategy_status/`: no strategy is independently verified; Jade Lizard is pass-but-unverified; Max Pain Call Writing is ready for paper trade only; Bhairava is skipped. A bounded Chiraga research backtest has been run for Jade Lizard and Max Pain Call Writing; see `docs/CHIRAGA_RESEARCH.md`. Published Quantsapp ledger and cost reconciliation is documented in `docs/PUBLISHED_VERIFICATION.md`. Official NSE contract checks and the Max Pain EOD-proxy results are documented in `docs/NSE_EOD_VERIFICATION.md`. These are modelled LTP/IV-based results, public-payload checks and EOD proxies, not exact reproductions of the published claims. Synthetic tests validate harness behavior only.
