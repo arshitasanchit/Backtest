@@ -9,7 +9,7 @@ This repository prepares a standard-library Python harness for rule-based option
 - Net P&L, win-rate, drawdown, and profit-factor metrics
 - CLI validation and metrics commands
 - Jade Lizard and Max Pain entry-selection/settlement harnesses
-- Bhairava visible-invariant check with an explicit incomplete-rule blocker
+- Bhairava skipped for this run because complete rules and raw data are missing
 - Strategy readiness notes in `docs/READINESS.md`
 
 ## Commands
@@ -24,4 +24,4 @@ The example files are intentionally not included because real market data must b
 
 ## Status
 
-Real backtests for Bhairava, Jade Lizard, and Max Pain Call Writing have not started. Raw data and complete causal rules are required first. Synthetic tests validate harness behavior only.
+Bhairava is skipped for this run. Real backtests for Jade Lizard and Max Pain Call Writing have not started because authorized raw data is still required. Synthetic tests validate harness behavior only.

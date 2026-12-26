@@ -25,7 +25,7 @@ Implemented input rules:
 
 ## Bhairava
 
-Status: blocked. Only the visible invariant is implemented:
+Status: SKIPPED for this run because complete rules and raw data are missing. Only the visible invariant is implemented:
 
 ```text
 abs(top10_price_rate) >= 0.05
@@ -37,4 +37,4 @@ A real backtest remains blocked until the complete post-surge/Omega direction ru
 
 ## Verification boundary
 
-Synthetic tests check harness mechanics only. They do not verify any published 100% claim. Real backtests start only after authorized raw data and complete rules are available.
+Synthetic tests check harness mechanics only. They do not verify any published 100% claim. Bhairava is skipped. Real backtests for Jade Lizard and Max Pain start only after authorized raw data is available.
