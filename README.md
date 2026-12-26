@@ -8,6 +8,9 @@ This repository prepares a standard-library Python harness for rule-based option
 - Quote, snapshot, and trade data models
 - Net P&L, win-rate, drawdown, and profit-factor metrics
 - CLI validation and metrics commands
+- Jade Lizard and Max Pain entry-selection/settlement harnesses
+- Bhairava visible-invariant check with an explicit incomplete-rule blocker
+- Strategy readiness notes in `docs/READINESS.md`
 
 ## Commands
 

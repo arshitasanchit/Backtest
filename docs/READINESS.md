@@ -1,0 +1,40 @@
+# Strategy readiness
+
+## Jade Lizard
+
+Status: entry-selection and explicit-entry/exit settlement harness prepared. Real backtest is blocked pending authorized monthly NIFTY option chains with delta, bid/ask, expiry and lot data. Target and stop execution semantics must be confirmed before claiming reproduction of the published result.
+
+Implemented input rules:
+
+- Entry only when monthly expiry is at most 14 calendar days away.
+- Sell put with delta closest to 0.20 and call with delta closest to 0.30.
+- Buy the narrowest listed call width from 100 to 300 points where `short put mid + short call mid - long call mid >= width`.
+- Metadata retains the published target, stop, exit and open-ended-selling-risk warnings.
+
+## Max Pain Call Writing
+
+Status: max-pain calculation, entry-window filtering, call selection and explicit-entry/exit settlement harness prepared. Real backtest is blocked pending authorized OI chains and executable quotes.
+
+Implemented input rules:
+
+- Entry at 15:00 with 3 to 15 calendar days remaining.
+- Max pain uses OI within ATM +/-12 listed strikes.
+- Sell the first call strike at or above `max pain * 1.05`.
+- Optional put side uses the nearest listed strike at or below `max pain * 0.95`.
+- Default stop is none; published exit is monthly expiry at 15:15.
+
+## Bhairava
+
+Status: blocked. Only the visible invariant is implemented:
+
+```text
+abs(top10_price_rate) >= 0.05
+and breadth_pct >= 60
+and volume_ratio >= 2.5
+```
+
+A real backtest remains blocked until the complete post-surge/Omega direction rules, warmup and lookback definitions, entry/exit semantics, raw constituent data, option chains, fills and costs are supplied. Calling the backtest function raises `IncompleteRuleError` rather than inventing missing rules.
+
+## Verification boundary
+
+Synthetic tests check harness mechanics only. They do not verify any published 100% claim. Real backtests start only after authorized raw data and complete rules are available.
