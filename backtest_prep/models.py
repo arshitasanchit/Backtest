@@ -12,7 +12,7 @@ class Quote:
     bid: Optional[float] = None
     ask: Optional[float] = None
     last: Optional[float] = None
-    oi: int = 0
+    oi: float = 0
     volume: int = 0
     delta: Optional[float] = None
     iv: Optional[float] = None

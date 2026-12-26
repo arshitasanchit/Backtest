@@ -38,6 +38,14 @@ def main(argv=None) -> None:
     paper_parser.add_argument("--costs-per-order", type=float, default=20)
     paper_parser.add_argument("--margin-per-lot", type=float)
     paper_parser.add_argument("--output")
+    nse_snapshot_parser = subparsers.add_parser("nse-snapshot")
+    nse_snapshot_parser.add_argument("json_path")
+    nse_snapshot_parser.add_argument("--timestamp", required=True)
+    nse_snapshot_parser.add_argument("--underlying", default="NIFTY")
+    nse_snapshot_parser.add_argument("--expiry")
+    nse_snapshot_parser.add_argument("--spot", type=float)
+    nse_snapshot_parser.add_argument("--forward", type=float)
+    nse_snapshot_parser.add_argument("--output", required=True)
     research_parser = subparsers.add_parser("research")
     research_parser.add_argument("directory")
     research_parser.add_argument("--output", required=True)
@@ -82,6 +90,28 @@ def main(argv=None) -> None:
             allow_open_ended=args.allow_open_ended,
         )
         result = rank_candidates(candidates, filters)
+    elif args.command == "nse-snapshot":
+        from .nse_snapshot import snapshot_from_nse_option_chain, write_snapshot_csv
+
+        payload = json.loads(Path(args.json_path).read_text(encoding="utf-8"))
+        snapshot = snapshot_from_nse_option_chain(
+            payload,
+            timestamp=args.timestamp,
+            underlying=args.underlying,
+            expiry=args.expiry,
+            spot=args.spot,
+            forward=args.forward,
+        )
+        write_snapshot_csv(snapshot, args.output)
+        result = {
+            "output": args.output,
+            "snapshots": 1,
+            "quotes": len(snapshot.quotes),
+            "underlying": snapshot.underlying,
+            "expiry": snapshot.expiry,
+            "spot": snapshot.spot,
+            "forward": snapshot.forward,
+        }
     elif args.command == "paper-trade":
         from .paper_trading import PaperTradingBot
 

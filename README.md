@@ -14,6 +14,7 @@ This repository prepares a standard-library Python harness for rule-based option
 - Official NSE UDiFF contract checks and a bounded EOD-proxy verifier with `verify-nse-contracts` and `verify-nse-eod` commands
 - Generic whole-market candidate ranking with capital, loss, drawdown and liquidity filters through `market-scan`
 - Offline Max Pain paper-trading bot with simulated cash, margin and ledger through `paper-trade`
+- Read-only NSE option-chain JSON to paper-snapshot conversion through `nse-snapshot`
 - Bhairava skipped for this run because complete rules and raw data are missing
 - Strategy readiness notes in `docs/READINESS.md` and categorized status folders in `docs/strategy_status/`
 - Chiraga research results and assumptions in `docs/CHIRAGA_RESEARCH.md`
@@ -29,10 +30,11 @@ PYTHONPATH=. python3 -m backtest_prep verify-nse-contracts /path/to/published-st
 PYTHONPATH=. python3 -m backtest_prep verify-nse-eod /path/to/max-pain.json /path/to/nse-udiff
 PYTHONPATH=. python3 -m backtest_prep market-scan /path/to/candidates.json --min-volume 100 --min-oi 1000 --require-quotes
 PYTHONPATH=. python3 -m backtest_prep paper-trade /path/to/snapshots.csv --lot-size 65 --official-expiries 2026-01-29 --output paper-ledger.json
+PYTHONPATH=. python3 -m backtest_prep nse-snapshot /path/to/nse-option-chain.json --timestamp "2026-12-24 15:50:00" --spot 25280.4 --output snapshots.csv
 PYTHONPATH=. python3 -m backtest_prep research /path/to/chiraga/parquet --output results.json
 ```
 
-The research command requires `pyarrow` in the Python environment. It reads Parquet files from a local directory and writes full trade-level JSON results. The market-scan command ranks supplied candidate JSON; see `docs/MARKET_SCAN.md` for its schema and whole-market limitations. The paper-trade command runs the offline Max Pain paper simulator; see `docs/PAPER_TRADING.md` for rules and safety boundaries.
+The research command requires `pyarrow` in the Python environment. It reads Parquet files from a local directory and writes full trade-level JSON results. The market-scan command ranks supplied candidate JSON; see `docs/MARKET_SCAN.md` for its schema and whole-market limitations. The paper-trade command runs the offline Max Pain paper simulator; see `docs/PAPER_TRADING.md` for rules and safety boundaries. The nse-snapshot command converts an authorized read-only NSE option-chain export; see `docs/NSE_LIVE_SNAPSHOT.md` for its source-test results and data boundaries.
 
 The example files are intentionally not included because real market data must be authorized and supplied separately.
 

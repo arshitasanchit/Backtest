@@ -61,9 +61,10 @@ def load_snapshots_csv(path: str | Path) -> list[ChainSnapshot]:
                 bid=_number(row, "bid"),
                 ask=_number(row, "ask"),
                 last=_number(row, "last"),
-                oi=_integer(row, "oi"),
+                oi=_number(row, "oi", 0),
                 volume=_integer(row, "volume"),
                 delta=_number(row, "delta"),
+                iv=_number(row, "iv"),
             )
             grouped[(row["timestamp"], row["underlying"], row["expiry"])].append(
                 (float(row["spot"]), _number(row, "forward"), quote)

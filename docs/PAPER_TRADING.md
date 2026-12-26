@@ -21,7 +21,7 @@ Use the existing snapshot CSV loader. Required columns are:
 timestamp, underlying, expiry, spot, strike, option_type, bid, ask, last, oi, volume, delta
 ```
 
-`forward` is optional and should contain the monthly NIFTY future price for the forward-based ATM rule. `bid` and `ask` may be blank when `last` is available. `expiry` values must be official monthly expiries; the bot does not infer them using last-Tuesday logic.
+`forward` is optional and should contain the monthly NIFTY future price for the forward-based ATM rule. `bid` and `ask` may be blank when `last` is available. `expiry` values must be official monthly expiries; the bot does not infer them using last-Tuesday logic. An authorized read-only NSE option-chain JSON export can be converted with the `nse-snapshot` command; see `docs/NSE_LIVE_SNAPSHOT.md` for timestamp, spot, forward and verification boundaries.
 
 ## Run
 
