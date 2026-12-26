@@ -28,7 +28,15 @@ This document reconciles public Quantsapp strategy payloads with the repository'
 
 This is a naked short call with open-ended upside risk and full option-selling margin. It is not an HLLP option-buying strategy.
 
-The bounded Chiraga research data only overlaps part of the published period. Quantsapp lists August entry on 2026-08-10 with ₹416 P&L and September entry on 2026-09-15 with ₹536.25 P&L. Chiraga starts on 2026-08-17, leaves the August position open in the downloaded files, and models a September trade entered on 2026-09-14 with ₹542.75 gross and ₹502.75 brokerage-only net P&L. Different coverage, entry timestamps and fill assumptions prevent exact reproduction.
+The bounded Chiraga research data only overlaps part of the published period. Quantsapp lists August entry on 2026-08-10 with ₹416 P&L and September entry on 2026-09-15 with ₹536.25 P&L. Chiraga starts on 2026-08-17, so the August entry cannot be reproduced from the downloaded files.
+
+Focused September reproduction:
+
+- Chiraga 2026-09-14 15:00: spot 23,398.10, max pain 23,700, selected 24,900 CE at ₹8.40. On 2026-09-29 15:16 the same call's LTP was ₹0.05, giving ₹542.75 gross P&L for 65 quantity.
+- Chiraga 2026-09-15 15:00: spot 23,175.90, max pain 23,500, selected 24,700 CE at ₹8.25. The same exit LTP of ₹0.05 gives ₹533.00 gross P&L.
+- Quantsapp's published September ledger entry is 2026-09-15 at ₹536.25 P&L, which equals ₹8.25 × 65 with a zero exit value. The published result therefore depends on entry timing and settlement/fill assumptions; it is not an exact independent reproduction.
+
+Different coverage, entry timestamps and fill assumptions prevent exact reproduction.
 
 ## Jade Lizard
 

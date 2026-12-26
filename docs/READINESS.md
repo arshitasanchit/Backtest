@@ -13,7 +13,7 @@ Implemented input rules:
 
 ## Max Pain Call Writing
 
-Status: max-pain calculation, entry-window filtering, call selection, settlement and a bounded Chiraga modelled research run are prepared. The public ledger, rule-window checks and legacy after-cost figure reconcile; including statutory taxes gives ₹9,972 instead of the published ₹9,990. See `docs/PUBLISHED_VERIFICATION.md`. Exact published-backtest reproduction remains blocked pending authorized OI chains and executable quotes. See `docs/CHIRAGA_RESEARCH.md`.
+Status: max-pain calculation, entry-window filtering, call selection, settlement and a bounded Chiraga modelled research run are prepared. The public ledger, rule-window checks and legacy after-cost figure reconcile; including statutory taxes gives ₹9,972 instead of the published ₹9,990. Focused September reproduction shows entry-date and exit-price differences, so the published result is not independently reproduced. See `docs/PUBLISHED_VERIFICATION.md`. Exact published-backtest reproduction remains blocked pending authorized OI chains and executable quotes. See `docs/CHIRAGA_RESEARCH.md`.
 
 Implemented input rules:
 
