@@ -30,6 +30,14 @@ def main(argv=None) -> None:
     scan_parser.add_argument("--max-capital", type=float)
     scan_parser.add_argument("--require-quotes", action="store_true")
     scan_parser.add_argument("--allow-open-ended", action="store_true")
+    paper_parser = subparsers.add_parser("paper-trade")
+    paper_parser.add_argument("csv_path")
+    paper_parser.add_argument("--lot-size", type=int, required=True)
+    paper_parser.add_argument("--official-expiries", required=True)
+    paper_parser.add_argument("--initial-cash", type=float, default=100000)
+    paper_parser.add_argument("--costs-per-order", type=float, default=20)
+    paper_parser.add_argument("--margin-per-lot", type=float)
+    paper_parser.add_argument("--output")
     research_parser = subparsers.add_parser("research")
     research_parser.add_argument("directory")
     research_parser.add_argument("--output", required=True)
@@ -74,6 +82,27 @@ def main(argv=None) -> None:
             allow_open_ended=args.allow_open_ended,
         )
         result = rank_candidates(candidates, filters)
+    elif args.command == "paper-trade":
+        from .paper_trading import PaperTradingBot
+
+        snapshots = load_snapshots_csv(args.csv_path)
+        bot = PaperTradingBot(
+            lot_size=args.lot_size,
+            official_expiries=args.official_expiries.split(","),
+            initial_cash=args.initial_cash,
+            costs_per_order=args.costs_per_order,
+            margin_per_lot=args.margin_per_lot,
+        )
+        result = bot.run(snapshots)
+        if args.output:
+            Path(args.output).write_text(json.dumps(result, indent=2), encoding="utf-8")
+            result = {
+                "output": args.output,
+                "mode": result["mode"],
+                "closed_trades": len(result["closed_trades"]),
+                "open_positions": len(result["open_positions"]),
+                "metrics": result["metrics"],
+            }
     else:
         from .research import run_research_backtests
 

@@ -10,7 +10,7 @@ def _unique_strikes(snapshot: ChainSnapshot) -> list[float]:
 
 def calculate_max_pain(snapshot: ChainSnapshot) -> float:
     strikes = _unique_strikes(snapshot)
-    atm_strike = min(strikes, key=lambda strike: (abs(strike - snapshot.spot), strike))
+    atm_strike = min(strikes, key=lambda strike: (abs(strike - snapshot.atm), strike))
     atm_index = strikes.index(atm_strike)
     window = strikes[max(0, atm_index - 12) : atm_index + 13]
     window_quotes = [quote for quote in snapshot.quotes if quote.strike in window]

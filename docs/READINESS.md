@@ -20,7 +20,7 @@ Implemented input rules:
 
 ## Max Pain Call Writing
 
-Status: **READY FOR PAPER TRADE / not independently verified**. Max-pain calculation, entry-window filtering, call selection, settlement and a bounded Chiraga modelled research run are prepared. Official NSE checks confirm all 12 monthly expiries and lot sizes. The public ledger, rule-window checks and legacy after-cost figure reconcile; including statutory taxes gives ₹9,972 instead of the published ₹9,990. The official EOD proxy also produces 12 wins but ₹10,307.25 gross versus the published ₹10,580, so it is not an exact reproduction. See `docs/PUBLISHED_VERIFICATION.md` and `docs/NSE_EOD_VERIFICATION.md`. Exact published-backtest reproduction remains blocked pending authorized intraday OI chains and executable quotes. See `docs/CHIRAGA_RESEARCH.md`.
+Status: **READY FOR PAPER TRADE / not independently verified**. Max-pain calculation, entry-window filtering, call selection, settlement, an offline paper-trading simulator and a bounded Chiraga modelled research run are prepared. Official NSE checks confirm all 12 monthly expiries and lot sizes. The public ledger, rule-window checks and legacy after-cost figure reconcile; including statutory taxes gives ₹9,972 instead of the published ₹9,990. The official EOD proxy also produces 12 wins but ₹10,307.25 gross versus the published ₹10,580, so it is not an exact reproduction. See `docs/PUBLISHED_VERIFICATION.md` and `docs/NSE_EOD_VERIFICATION.md`. Exact published-backtest reproduction remains blocked pending authorized intraday OI chains and executable quotes. See `docs/CHIRAGA_RESEARCH.md`.
 
 Implemented input rules:
 

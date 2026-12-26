@@ -45,12 +45,19 @@ class ChainSnapshot:
     expiry: str
     spot: float
     quotes: tuple[Quote, ...]
+    forward: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.spot <= 0:
             raise ValueError("spot must be positive")
+        if self.forward is not None and self.forward <= 0:
+            raise ValueError("forward must be positive")
         if not self.quotes:
             raise ValueError("snapshot must contain quotes")
+
+    @property
+    def atm(self) -> float:
+        return self.forward if self.forward is not None else self.spot
 
 
 @dataclass(frozen=True)

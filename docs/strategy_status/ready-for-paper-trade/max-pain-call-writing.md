@@ -16,6 +16,6 @@ Frozen rules for paper trading:
 - Optional put writing and stop loss are off by default.
 - Exit at 15:15 IST on the official monthly expiry.
 
-Allowed next step: frozen-rule paper trading using authorized intraday data and full costs.
+Allowed next step: frozen-rule paper trading using authorized intraday data and full costs. The offline `paper-trade` simulator is documented in `docs/PAPER_TRADING.md`; it uses simulated cash and orders only.
 
 Not allowed: live deployment or a 100% win-rate claim. This is naked short call selling with open-ended upside risk and is not HLLP option buying.

@@ -58,28 +58,35 @@ def load_snapshots_csv(path: str | Path) -> list[ChainSnapshot]:
                 expiry=row["expiry"],
                 strike=float(row["strike"]),
                 option_type=row["option_type"].upper(),
-                bid=float(row["bid"]),
-                ask=float(row["ask"]),
+                bid=_number(row, "bid"),
+                ask=_number(row, "ask"),
                 last=_number(row, "last"),
                 oi=_integer(row, "oi"),
                 volume=_integer(row, "volume"),
                 delta=_number(row, "delta"),
             )
             grouped[(row["timestamp"], row["underlying"], row["expiry"])].append(
-                (float(row["spot"]), quote)
+                (float(row["spot"]), _number(row, "forward"), quote)
             )
     snapshots = []
     for (timestamp, underlying, expiry), rows in grouped.items():
-        spots = {spot for spot, _ in rows}
+        spots = {spot for spot, _, _ in rows}
         if len(spots) != 1:
             raise ValueError(f"inconsistent spot values for {timestamp}")
+        forward_values = [forward for _, forward, _ in rows]
+        if any(value is None for value in forward_values) and any(value is not None for value in forward_values):
+            raise ValueError(f"inconsistent forward values for {timestamp}")
+        forwards = {value for value in forward_values if value is not None}
+        if len(forwards) > 1:
+            raise ValueError(f"inconsistent forward values for {timestamp}")
         snapshots.append(
             ChainSnapshot(
                 timestamp=timestamp,
                 underlying=underlying,
                 expiry=expiry,
                 spot=spots.pop(),
-                quotes=tuple(quote for _, quote in rows),
+                quotes=tuple(quote for _, _, quote in rows),
+                forward=forwards.pop() if forwards else None,
             )
         )
     return sorted(snapshots, key=lambda snapshot: snapshot.timestamp)

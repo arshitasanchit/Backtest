@@ -25,6 +25,19 @@ class DataTests(unittest.TestCase):
             trades = load_trades_csv(trade_path)
             self.assertEqual(trades[0].net_pnl, 90)
 
+    def test_optional_forward_and_blank_quotes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            quote_path = Path(directory) / "quotes.csv"
+            fields = ["timestamp", "underlying", "expiry", "spot", "forward", "strike", "option_type", "bid", "ask", "last", "oi", "volume", "delta"]
+            with quote_path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=fields)
+                writer.writeheader()
+                writer.writerow({"timestamp": "2026-01-01 09:30", "underlying": "NIFTY", "expiry": "2026-01-29", "spot": "24000", "forward": "24100", "strike": "24000", "option_type": "CE", "bid": "", "ask": "", "last": "100", "oi": "1000", "volume": "500", "delta": "0.5"})
+            snapshot = load_snapshots_csv(quote_path)[0]
+            self.assertEqual(snapshot.forward, 24100)
+            self.assertEqual(snapshot.atm, 24100)
+            self.assertEqual(snapshot.quotes[0].mid, 100)
+
 
 if __name__ == "__main__":
     unittest.main()
