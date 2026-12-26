@@ -22,6 +22,14 @@ def main(argv=None) -> None:
     contract_parser = subparsers.add_parser("verify-nse-contracts")
     contract_parser.add_argument("json_path")
     contract_parser.add_argument("directory")
+    scan_parser = subparsers.add_parser("market-scan")
+    scan_parser.add_argument("json_path")
+    scan_parser.add_argument("--min-volume", type=float, default=0)
+    scan_parser.add_argument("--min-oi", type=float, default=0)
+    scan_parser.add_argument("--max-spread-pct", type=float)
+    scan_parser.add_argument("--max-capital", type=float)
+    scan_parser.add_argument("--require-quotes", action="store_true")
+    scan_parser.add_argument("--allow-open-ended", action="store_true")
     research_parser = subparsers.add_parser("research")
     research_parser.add_argument("directory")
     research_parser.add_argument("--output", required=True)
@@ -52,6 +60,20 @@ def main(argv=None) -> None:
 
         payload = json.loads(Path(args.json_path).read_text(encoding="utf-8"))
         result = run_nse_contract_checks(payload, args.directory)
+    elif args.command == "market-scan":
+        from .market_scan import ScanFilters, rank_candidates
+
+        payload = json.loads(Path(args.json_path).read_text(encoding="utf-8"))
+        candidates = payload["candidates"] if isinstance(payload, dict) else payload
+        filters = ScanFilters(
+            min_volume=args.min_volume,
+            min_oi=args.min_oi,
+            max_spread_pct=args.max_spread_pct,
+            max_capital=args.max_capital,
+            require_quotes=args.require_quotes,
+            allow_open_ended=args.allow_open_ended,
+        )
+        result = rank_candidates(candidates, filters)
     else:
         from .research import run_research_backtests
 

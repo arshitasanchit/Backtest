@@ -7,4 +7,4 @@ These folders organize strategy status documentation only. Python implementation
 - `ready-for-paper-trade/`: frozen rules that may be tested with paper money only. These strategies are not independently verified and are not live-ready.
 - `skipped/`: strategies blocked by incomplete rules or raw data.
 
-A strategy must not be moved to `verified/` until authorized full-period intraday data, executable quotes, full costs and source-ledger reconciliation are complete.
+A strategy must not be moved to `verified/` until authorized full-period intraday data, executable quotes, full costs and source-ledger reconciliation are complete. The `market_scan` module only ranks supplied candidates; it does not create a verified strategy or a whole-market best pick.
