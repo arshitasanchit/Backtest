@@ -13,6 +13,9 @@ def main(argv=None) -> None:
     validate_parser.add_argument("csv_path")
     metrics_parser = subparsers.add_parser("metrics")
     metrics_parser.add_argument("csv_path")
+    verify_parser = subparsers.add_parser("verify-published")
+    verify_parser.add_argument("json_path")
+    verify_parser.add_argument("--published-after-costs", type=float)
     research_parser = subparsers.add_parser("research")
     research_parser.add_argument("directory")
     research_parser.add_argument("--output", required=True)
@@ -28,6 +31,11 @@ def main(argv=None) -> None:
         }
     elif args.command == "metrics":
         result = compute_metrics(load_trades_csv(args.csv_path))
+    elif args.command == "verify-published":
+        from .published import validate_published_backtest
+
+        detail = json.loads(Path(args.json_path).read_text(encoding="utf-8"))
+        result = validate_published_backtest(detail, args.published_after_costs)
     else:
         from .research import run_research_backtests
 

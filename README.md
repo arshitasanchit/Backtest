@@ -10,6 +10,7 @@ This repository prepares a standard-library Python harness for rule-based option
 - CLI validation and metrics commands
 - Jade Lizard and Max Pain entry-selection/settlement harnesses
 - Chiraga Parquet adapter, IV-based delta estimation and event-driven research runner
+- Published-backtest ledger and cost validator with `verify-published` CLI command
 - Bhairava skipped for this run because complete rules and raw data are missing
 - Strategy readiness notes in `docs/READINESS.md`
 - Chiraga research results and assumptions in `docs/CHIRAGA_RESEARCH.md`
@@ -20,6 +21,7 @@ This repository prepares a standard-library Python harness for rule-based option
 python3 -m unittest discover -s tests -v
 PYTHONPATH=. python3 -m backtest_prep validate-quotes data/example_quotes.csv
 PYTHONPATH=. python3 -m backtest_prep metrics data/example_trades.csv
+PYTHONPATH=. python3 -m backtest_prep verify-published /path/to/published-strategy.json --published-after-costs 9990
 PYTHONPATH=. python3 -m backtest_prep research /path/to/chiraga/parquet --output results.json
 ```
 
@@ -29,4 +31,4 @@ The example files are intentionally not included because real market data must b
 
 ## Status
 
-Bhairava is skipped for this run. A bounded Chiraga research backtest has been run for Jade Lizard and Max Pain Call Writing; see `docs/CHIRAGA_RESEARCH.md`. These are modelled LTP/IV-based results, not exact reproductions of the published claims. Synthetic tests validate harness behavior only.
+Bhairava is skipped for this run. A bounded Chiraga research backtest has been run for Jade Lizard and Max Pain Call Writing; see `docs/CHIRAGA_RESEARCH.md`. Published Quantsapp ledger and cost reconciliation is documented in `docs/PUBLISHED_VERIFICATION.md`. These are modelled LTP/IV-based results and public-payload checks, not exact reproductions of the published claims. Synthetic tests validate harness behavior only.
