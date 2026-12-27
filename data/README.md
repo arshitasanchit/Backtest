@@ -15,10 +15,13 @@ timestamp,underlying,expiry,spot,strike,option_type,bid,ask,last,oi,volume,delta
 - `expiry`: contract expiry date
 - `spot`: underlying spot at the snapshot
 - `option_type`: `CE` or `PE`
-- `bid`, `ask`: executable quotes when available
+- `bid`, `ask`: executable quotes when available; columns may be blank when `last` is supplied
 - `last`: last traded price, optional
-- `oi`, `volume`: integer values
+- `forward`: optional monthly NIFTY future price for forward-based ATM selection
+- `oi`: numeric open interest; fractional values are preserved
+- `volume`: integer traded volume
 - `delta`: required for Jade Lizard delta selection; optional for other inputs
+- `iv`: optional implied volatility as supplied by the data source
 
 ## Trade-result CSV
 
