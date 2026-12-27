@@ -1,0 +1,33 @@
+# Free and open-source repository review
+
+This review looks for repositories that can fill the unified engine's data, contract, backtesting, and paper-trading gaps without credentials or paid infrastructure. A repository license does not automatically grant rights to redistribute its market data or use a provider's API; source terms still apply.
+
+## Selected gap fills
+
+- **Official NSE UDiFF files** are used for official monthly expiry and lot-size metadata through the existing `nse_udiff` contract loader. EOD prices are not reused as exact intraday fills.
+- **User-supplied read-only NSE JSON URLs** are supported by `nse_http`, with one bounded GET per run and the existing strict option-chain normalizer. The already-cloned [api-anything](https://github.com/goodnight000/api-anything) NSE mapping informed support for both flat rows and nested `CE`/`PE` v3 responses.
+- **Local normalized JSON** is supported by the new `json` adapter, so paper mode is not limited to CSV.
+- **[OpenChart](https://github.com/marketcalls/openchart)** remains an optional OHLCV downloader. It is not an option-chain/OI/IV adapter.
+
+## Evaluated repositories
+
+| Repository | License / access | Useful capability | Decision for this engine |
+| --- | --- | --- | --- |
+| [mementum/backtrader](https://github.com/mementum/backtrader) | GPL-3.0; free open source | Generic OHLCV backtesting, CSV/data feeds, broker simulation | Not bundled: no strategy-compatible option-chain/max-pain adapter or matching margin/fill semantics yet |
+| [nautechsystems/nautilus_trader](https://github.com/nautechsystems/nautilus_trader) | LGPL-3.0; free open source | Rust-native deterministic event-driven backtesting | Not bundled: heavy optional runtime and a custom normalized-data/options adapter would be required |
+| [fbertram/TuringTrader](https://github.com/fbertram/TuringTrader) | AGPL-3.0; free open source | Desktop backtesting/trading simulator | Not bundled: .NET 6/Visual Studio runtime and no current Python strategy bridge |
+| [freqtrade/freqtrade](https://github.com/freqtrade/freqtrade) | GPL-3.0; free open source | Crypto backtesting and dry-run infrastructure | Not bundled: crypto-focused, not an NSE options engine |
+| [rajmaurya0904/bhav](https://github.com/rajmaurya0904/bhav) | MIT; Upstox access or bundled offline workbook | NSE options backtesting, Indian cost model, deterministic outputs | Not bundled as a direct runner: strategy files are executable Python, offline strike coverage is limited, and margin/SPAN plus data-rights checks remain |
+| [RuchiTanmay/nselib](https://github.com/RuchiTanmay/nselib) | Apache-2.0; public NSE reads | Live option-chain and F&O data functions | Not bundled: its browser-like cookie/session retrieval and unofficial endpoints do not fit this session's no-bypass boundary, and it has additional dependencies |
+| [pramakrishn/express-option-chain](https://github.com/pramakrishn/express-option-chain) | MIT; requires Kite credentials and Redis | Multi-exchange option-chain streaming | Not bundled: not a no-credential/free-data solution and would require live infrastructure |
+| [VarunS2002/Python-NSE-Option-Chain-Analyzer](https://github.com/VarunS2002/Python-NSE-Option-Chain-Analyzer) | GPL-3.0; unofficial GUI/scraper | Interactive option-chain display and CSV export | Not bundled: continuous refresh GUI is not a bounded, deterministic engine adapter |
+| [kernc/backtesting.py](https://github.com/kernc/backtesting.py) | AGPL-3.0; free open source | Lightweight generic strategy backtesting | Not bundled: generic OHLCV use does not provide the current option-chain rules without another adapter |
+
+No third-party strategy file or untrusted repository code was executed for this review. The repository README/source metadata was inspected; the nselib source was cloned only to inspect its response shape and access behavior.
+
+## Remaining decision points
+
+- A real Backtrader, NautilusTrader, TuringTrader, or Bhav integration needs a strategy-compatible data feed, official contract handling, fill/margin semantics, license review, and independent tests. Listing a plugin name is not evidence of integration.
+- Continuous live paper trading still needs an authorized read-only market-data source, truthful synchronized timestamps, official expiries/lot sizes, and a bounded local runner. This repository does not provide real orders or a public 24/7 deployment.
+- A genuine whole-market best-pick scan still needs authorized full-market data and instrument-specific liquidity, cost, margin, expiry, and out-of-sample rules.
+- No strategy becomes independently verified or gains a 100% win-rate claim merely because another engine is available.

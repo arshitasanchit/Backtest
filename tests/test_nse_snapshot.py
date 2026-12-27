@@ -74,6 +74,39 @@ class NseSnapshotTests(unittest.TestCase):
         self.assertEqual(loaded.quotes[0].oi, 1000.5)
         self.assertEqual(loaded.quotes[0].iv, 25.5)
 
+    def test_nested_v3_rows_become_normalized_snapshot(self):
+        row = {
+            "strikePrice": 24000,
+            "expiryDates": "29-Dec-2026",
+            "CE": {
+                "buyPrice1": 90,
+                "sellPrice1": 110,
+                "lastPrice": 100,
+                "openInterest": 1000.5,
+                "totalTradedVolume": 500,
+                "impliedVolatility": 25.5,
+                "underlyingValue": 24000,
+            },
+            "PE": {
+                "buyPrice1": 80,
+                "sellPrice1": 100,
+                "lastPrice": 90,
+                "openInterest": 2000,
+                "totalTradedVolume": 600,
+                "impliedVolatility": 26.5,
+                "underlyingValue": 24000,
+            },
+        }
+        snapshot = snapshot_from_nse_option_chain(
+            {"records": {"data": [row]}},
+            timestamp="2026-12-24 15:50:00",
+            forward=24100,
+        )
+        self.assertEqual(snapshot.expiry, "2026-12-29")
+        self.assertEqual(snapshot.spot, 24000)
+        self.assertEqual(len(snapshot.quotes), 2)
+        self.assertEqual(snapshot.quotes[0].oi, 1000.5)
+
     def test_inconsistent_expiry_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "exactly one expiry"):
             snapshot_from_nse_option_chain(

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .adapters import OpenChartDownloader, create_data_adapter
 from .market_scan import ScanFilters, rank_candidates
+from .nse import load_official_contract
 from .paper_trading import PaperTradingBot
 from .research import run_research_backtests
 
@@ -12,7 +13,7 @@ class Engine:
     def __init__(self, adapters=None, openchart_downloader=None):
         self.adapters = adapters if adapters is not None else {
             name: create_data_adapter(name)
-            for name in ("csv", "nse_json", "chiraga", "http_json")
+            for name in ("csv", "json", "nse_json", "nse_http", "chiraga", "http_json")
         }
         self.openchart_downloader = openchart_downloader or OpenChartDownloader()
 
@@ -41,14 +42,36 @@ class Engine:
         if strategy != "max_pain_call_writing":
             raise ValueError("paper mode currently supports only max_pain_call_writing")
         snapshots = self._load_snapshots(config["data"])
+        contract = config.get("contract")
+        if contract is None:
+            lot_size = config["lot_size"]
+            official_expiries = config["official_expiries"]
+            official_contract = None
+        else:
+            if contract.get("type") != "nse_udiff":
+                raise ValueError("paper contract currently supports only nse_udiff")
+            entry_date = contract.get("entry_date", config.get("entry_date"))
+            if not entry_date:
+                raise ValueError("nse_udiff contract requires entry_date")
+            official_contract = load_official_contract(
+                contract["directory"],
+                entry_date,
+                max_days=15,
+                expiry=contract.get("expiry"),
+            )
+            lot_size = official_contract["lot_size"]
+            official_expiries = [official_contract["expiry"]]
         bot = PaperTradingBot(
-            lot_size=config["lot_size"],
-            official_expiries=config["official_expiries"],
+            lot_size=lot_size,
+            official_expiries=official_expiries,
             initial_cash=config.get("initial_cash", 100000),
             costs_per_order=config.get("costs_per_order", 20),
             margin_per_lot=config.get("margin_per_lot"),
         )
-        return bot.run(snapshots)
+        result = bot.run(snapshots)
+        if official_contract is not None:
+            result["official_contract"] = official_contract
+        return result
 
     def _run_research(self, config):
         data = config["data"]
@@ -92,10 +115,28 @@ def plugin_status():
             "detail": "Existing snapshot CSV loader",
         },
         {
+            "name": "json",
+            "kind": "data_adapter",
+            "available": True,
+            "detail": "Local normalized snapshot JSON loader",
+        },
+        {
             "name": "nse_json",
             "kind": "data_adapter",
             "available": True,
             "detail": "NSE option-chain JSON to snapshot adapter",
+        },
+        {
+            "name": "nse_http",
+            "kind": "data_adapter",
+            "available": True,
+            "detail": "Read-only GET of a user-supplied NSE option-chain JSON URL",
+        },
+        {
+            "name": "nse_udiff",
+            "kind": "contract_adapter",
+            "available": True,
+            "detail": "Official local NSE UDiFF expiry and lot-size metadata; no EOD price fills",
         },
         {
             "name": "chiraga",

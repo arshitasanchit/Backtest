@@ -27,14 +27,50 @@ def _rows(payload):
     if isinstance(payload, list):
         rows = payload
     elif isinstance(payload, dict):
-        rows = payload.get("rows", payload.get("data"))
-        if isinstance(rows, dict):
-            rows = rows.get("data")
+        rows = payload.get("rows")
+        if rows is None:
+            data = payload.get("data")
+            if isinstance(data, list):
+                rows = data
+            elif isinstance(data, dict):
+                rows = data.get("data", data.get("rows"))
+        if rows is None:
+            records = payload.get("records")
+            if isinstance(records, dict):
+                rows = records.get("data")
     else:
         rows = None
     if not isinstance(rows, list) or not rows:
         raise ValueError("NSE option-chain payload must contain a non-empty rows list")
     return rows
+
+
+def _flat_row(row):
+    if not isinstance(row, dict):
+        raise ValueError("each option-chain row must be an object")
+    mapped = dict(row)
+    if "strike" not in mapped and "strikePrice" in row:
+        mapped["strike"] = row["strikePrice"]
+    if "expiry" not in mapped and "expiryDates" in row:
+        mapped["expiry"] = row["expiryDates"]
+    fields = {
+        "Bid": "buyPrice1",
+        "Ask": "sellPrice1",
+        "Last": "lastPrice",
+        "OI": "openInterest",
+        "Volume": "totalTradedVolume",
+        "IV": "impliedVolatility",
+        "Underlying": "underlyingValue",
+    }
+    for prefix, side_name in (("call", "CE"), ("put", "PE")):
+        side = row.get(side_name)
+        if not isinstance(side, dict):
+            continue
+        for suffix, source in fields.items():
+            target = f"{prefix}{suffix}"
+            if target not in mapped:
+                mapped[target] = side.get(source)
+    return mapped
 
 
 def _timestamp(value):
@@ -126,7 +162,7 @@ def snapshot_from_nse_option_chain(
     spot=None,
     forward=None,
 ):
-    rows = _rows(payload)
+    rows = [_flat_row(row) for row in _rows(payload)]
     timestamp = _timestamp(timestamp)
     underlying = str(underlying).strip().upper()
     if not underlying:

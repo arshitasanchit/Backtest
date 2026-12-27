@@ -65,6 +65,46 @@ def monthly_expiry_from_rows(rows, entry_day, max_days=14):
     return min(eligible) if eligible else None
 
 
+def load_official_contract(directory, entry_day, max_days=15, expiry=None):
+    rows = _rows_for_day(directory, entry_day)
+    entry_date = date.fromisoformat(entry_day)
+    expiries = sorted({
+        row["XpryDt"]
+        for row in rows
+        if row.get("TckrSymb") == "NIFTY"
+        and row.get("FinInstrmTp") == "IDF"
+        and row.get("XpryDt")
+    })
+    eligible = [
+        value for value in expiries
+        if 0 <= (date.fromisoformat(value) - entry_date).days <= max_days
+    ]
+    if expiry is None:
+        if len(eligible) != 1:
+            raise ValueError(
+                "official monthly expiry is missing or ambiguous; supply contract.expiry"
+            )
+        expiry = eligible[0]
+    else:
+        expiry = str(expiry)
+        if expiry not in eligible:
+            raise ValueError("requested official expiry is not in the eligible UDiFF contracts")
+    options = _option_rows(rows, expiry)
+    lots = sorted({
+        int(_number(row.get("NewBrdLotQty")))
+        for row in options
+        if _number(row.get("NewBrdLotQty")) > 0
+    })
+    if len(lots) != 1:
+        raise ValueError(f"official lot size is missing or ambiguous for {expiry}")
+    return {
+        "entry_date": entry_day,
+        "expiry": expiry,
+        "lot_size": lots[0],
+        "source": "NSE F&O UDiFF official contract metadata",
+    }
+
+
 def _snapshot(rows, expiry, timestamp, atm):
     quotes = tuple(
         Quote(

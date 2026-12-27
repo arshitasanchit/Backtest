@@ -66,38 +66,58 @@ def load_snapshot_mapping(payload) -> list[ChainSnapshot]:
     return [snapshot_from_mapping(item) for item in payload]
 
 
+def _paths(config):
+    paths = config.get("paths")
+    if paths is None:
+        paths = [config["path"]]
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    if not isinstance(paths, (list, tuple)) or not paths:
+        raise ValueError("data config requires a non-empty path or paths list")
+    return paths
+
+
+def _nse_snapshot(config, payload):
+    return snapshot_from_nse_option_chain(
+        payload,
+        timestamp=config["timestamp"],
+        underlying=config.get("underlying", "NIFTY"),
+        expiry=config.get("expiry"),
+        spot=config.get("spot"),
+        forward=config.get("forward"),
+    )
+
+
 class CsvDataAdapter:
     def load(self, config):
-        paths = config.get("paths") or [config["path"]]
         snapshots = []
-        for path in paths:
+        for path in _paths(config):
             snapshots.extend(load_snapshots_csv(path))
+        return sorted(snapshots, key=lambda snapshot: snapshot.timestamp)
+
+
+class JsonDataAdapter:
+    def load(self, config):
+        snapshots = []
+        for path in _paths(config):
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+            snapshots.extend(load_snapshot_mapping(payload))
         return sorted(snapshots, key=lambda snapshot: snapshot.timestamp)
 
 
 class NseJsonDataAdapter:
     def load(self, config):
         payload = json.loads(Path(config["path"]).read_text(encoding="utf-8"))
-        return [
-            snapshot_from_nse_option_chain(
-                payload,
-                timestamp=config["timestamp"],
-                underlying=config.get("underlying", "NIFTY"),
-                expiry=config.get("expiry"),
-                spot=config.get("spot"),
-                forward=config.get("forward"),
-            )
-        ]
+        return [_nse_snapshot(config, payload)]
 
 
 class ChiragaDataAdapter:
     def load(self, config):
-        paths = config.get("paths") or [config["path"]]
         from .chiraga import load_chiraga_snapshots
 
         try:
             return load_chiraga_snapshots(
-                paths,
+                _paths(config),
                 estimate_deltas=config.get("estimate_deltas", False),
             )
         except ImportError as exc:
@@ -108,7 +128,7 @@ class HttpJsonDataAdapter:
     def __init__(self, opener=None):
         self.opener = opener or urlopen
 
-    def load(self, config):
+    def _get_payload(self, config):
         headers = {"Accept": "application/json"}
         api_key_env = config.get("api_key_env")
         if api_key_env:
@@ -120,8 +140,15 @@ class HttpJsonDataAdapter:
             headers[config.get("api_key_header", "X-API-Key")] = api_key
         request = Request(config["url"], headers=headers, method="GET")
         with self.opener(request, timeout=config.get("timeout", 30)) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-        return load_snapshot_mapping(payload)
+            return json.loads(response.read().decode("utf-8"))
+
+    def load(self, config):
+        return load_snapshot_mapping(self._get_payload(config))
+
+
+class HttpNseJsonDataAdapter(HttpJsonDataAdapter):
+    def load(self, config):
+        return [_nse_snapshot(config, self._get_payload(config))]
 
 
 def _datetime(value):
@@ -169,7 +196,9 @@ class OpenChartDownloader:
 def create_data_adapter(name):
     adapters = {
         "csv": CsvDataAdapter,
+        "json": JsonDataAdapter,
         "nse_json": NseJsonDataAdapter,
+        "nse_http": HttpNseJsonDataAdapter,
         "chiraga": ChiragaDataAdapter,
         "http_json": HttpJsonDataAdapter,
     }

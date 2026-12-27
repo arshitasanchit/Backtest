@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from backtest_prep.adapters import (
     HttpJsonDataAdapter,
+    HttpNseJsonDataAdapter,
     OpenChartDownloader,
     PluginUnavailableError,
     create_data_adapter,
@@ -80,6 +81,31 @@ def normalized_payload():
     }
 
 
+def raw_nse_payload():
+    return {
+        "data": [
+            {
+                "strike": 24000,
+                "expiry": "29-Jan-2026",
+                "callBid": 90,
+                "callAsk": 110,
+                "callLast": 100,
+                "callOI": 1000.5,
+                "callVolume": 500,
+                "callIV": 25.5,
+                "callUnderlying": 24000,
+                "putBid": 80,
+                "putAsk": 100,
+                "putLast": 90,
+                "putOI": 2000,
+                "putVolume": 600,
+                "putIV": 26.5,
+                "putUnderlying": 24000,
+            }
+        ]
+    }
+
+
 class FakeResponse:
     def __init__(self, payload):
         self.payload = payload
@@ -100,6 +126,14 @@ class FakeFrame:
 
     def __len__(self):
         return 2
+
+
+class StaticAdapter:
+    def __init__(self, snapshots):
+        self.snapshots = snapshots
+
+    def load(self, config):
+        return self.snapshots
 
 
 class EngineTests(unittest.TestCase):
@@ -227,6 +261,58 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["rows"], 2)
         self.assertEqual(result["mode"], "openchart_download")
 
+    def test_local_json_adapter_loads_normalized_snapshots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshots.json"
+            path.write_text(json.dumps(normalized_payload()), encoding="utf-8")
+            snapshots = Engine()._load_snapshots({"type": "json", "path": str(path)})
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0].quotes[0].strike, 25200)
+
+    def test_http_nse_adapter_uses_get_and_nse_normalizer(self):
+        captured = {}
+
+        def opener(request, timeout):
+            captured["method"] = request.get_method()
+            return FakeResponse(raw_nse_payload())
+
+        snapshots = HttpNseJsonDataAdapter(opener=opener).load(
+            {
+                "url": "https://example.invalid/nse-option-chain",
+                "timestamp": "2026-01-15 15:00:00",
+                "forward": 24100,
+            }
+        )
+        self.assertEqual(captured["method"], "GET")
+        self.assertEqual(snapshots[0].expiry, "2026-01-29")
+        self.assertEqual(snapshots[0].quotes[0].oi, 1000.5)
+
+    def test_paper_engine_loads_official_contract_metadata(self):
+        contract = {
+            "entry_date": "2026-01-15",
+            "expiry": "2026-01-29",
+            "lot_size": 65,
+            "source": "NSE F&O UDiFF official contract metadata",
+        }
+        engine = Engine(adapters={"csv": StaticAdapter(paper_snapshots())})
+        with patch("backtest_prep.engine.load_official_contract", return_value=contract) as loader:
+            result = engine.run(
+                {
+                    "mode": "paper",
+                    "data": {"type": "csv"},
+                    "contract": {
+                        "type": "nse_udiff",
+                        "directory": "official-udiff",
+                        "entry_date": "2026-01-15",
+                    },
+                }
+            )
+        loader.assert_called_once_with(
+            "official-udiff", "2026-01-15", max_days=15, expiry=None
+        )
+        self.assertEqual(result["official_contract"], contract)
+        self.assertEqual(result["closed_trades"][0]["net_pnl"], 935)
+
     def test_research_dispatch_uses_existing_research_runner(self):
         with patch("backtest_prep.engine.run_research_backtests", return_value={"ok": True}) as runner:
             result = Engine().run(
@@ -268,6 +354,9 @@ class EngineTests(unittest.TestCase):
             self.assertFalse(plugins[name]["available"])
             self.assertIn("not bundled", plugins[name]["detail"])
         self.assertTrue(plugins["csv"]["available"])
+        self.assertTrue(plugins["json"]["available"])
+        self.assertTrue(plugins["nse_http"]["available"])
+        self.assertTrue(plugins["nse_udiff"]["available"])
         self.assertTrue(plugins["http_json"]["available"])
 
     def test_invalid_mode_strategy_and_adapter_are_rejected(self):
