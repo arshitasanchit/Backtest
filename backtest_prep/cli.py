@@ -23,6 +23,12 @@ def main(argv=None) -> None:
     download_parser.add_argument("--timeout", type=float, default=15)
     download_parser.add_argument("--max-files", type=int, default=31)
     download_parser.add_argument("--max-bytes", type=int, default=20 * 1024 * 1024)
+    membership_parser = subparsers.add_parser("nse-membership")
+    membership_parser.add_argument("csv_path")
+    membership_parser.add_argument("--as-of", required=True)
+    membership_parser.add_argument("--index")
+    membership_parser.add_argument("--symbol")
+    membership_parser.add_argument("--output")
     nse_parser = subparsers.add_parser("verify-nse-eod")
     nse_parser.add_argument("json_path")
     nse_parser.add_argument("directory")
@@ -98,6 +104,22 @@ def main(argv=None) -> None:
             "manifest": args.manifest,
             "sources": records,
         }
+    elif args.command == "nse-membership":
+        from .membership import membership_result
+
+        result = membership_result(
+            args.csv_path,
+            args.as_of,
+            index=args.index,
+            symbol=args.symbol,
+        )
+        if args.output:
+            Path(args.output).write_text(json.dumps(result, indent=2), encoding="utf-8")
+            result = {
+                "output": args.output,
+                "as_of": result["as_of"],
+                "count": result["count"],
+            }
     elif args.command == "verify-nse-eod":
         from .nse import run_nse_eod_proxy
 

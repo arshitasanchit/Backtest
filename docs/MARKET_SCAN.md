@@ -56,6 +56,6 @@ Add `--allow-open-ended` only for an explicit research run involving selling str
 
 ## Whole-market boundary
 
-A real whole-market scan requires authorized data for every instrument, instrument-specific lot sizes, expiry calendars, tick sizes, margin rules, liquidity thresholds and costs. Historical ranking can be overfit, especially when thousands of candidates are searched. Out-of-sample validation and paper trading are required before any trading decision.
+A real whole-market scan requires authorized data for every instrument, instrument-specific lot sizes, expiry calendars, tick sizes, margin rules, liquidity thresholds and costs. The local `nse-membership` utility can help define a point-in-time equity/F&O universe, but it does not generate option candidates or supply chains/quotes; see [MEMBERSHIP.md](MEMBERSHIP.md). Historical ranking can be overfit, especially when thousands of candidates are searched. Out-of-sample validation and paper trading are required before any trading decision.
 
 No real market data is included in this repository, and no whole-market best pick is claimed.

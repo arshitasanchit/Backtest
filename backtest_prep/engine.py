@@ -219,6 +219,12 @@ def plugin_status():
             "detail": "Bounded explicit-date official NSE UDiFF ZIP downloader; EOD data only",
         },
         {
+            "name": "nse_membership",
+            "kind": "data_adapter",
+            "available": True,
+            "detail": "Local point-in-time NSE index/F&O membership CSV loader; not option-chain data",
+        },
+        {
             "name": "backtrader",
             "kind": "external_engine",
             "available": False,

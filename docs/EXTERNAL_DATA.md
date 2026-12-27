@@ -10,6 +10,19 @@ These connectors add clients for two open-source NSE data platforms to the exist
 - Both connectors require truthful timestamps. A response/server timestamp is not proof that option-chain quotes and the underlying quote are synchronized.
 - Official monthly expiry and lot size must still come from the caller or authorized UDiFF metadata. Connector-provided lot sizes are not used to configure the strategy.
 
+## Local point-in-time membership input
+
+The `nse-membership` command reads a local CSV from the CC0-dedicated data files in [aditya-jha/nse-historical-membership](https://github.com/aditya-jha/nse-historical-membership). It performs no network request and executes no upstream code.
+
+```bash
+PYTHONPATH=. python3 -m backtest_prep nse-membership \
+  /path/to/fno_membership_history.csv \
+  --as-of 2024-11-29 \
+  --output /path/to/fno-members.json
+```
+
+Use `--index "Nifty 50"` for the index-membership CSV and optionally `--symbol` to filter one symbol. Intervals are half-open: `valid_from <= as_of < valid_to`; blank `valid_to` means no exit was announced in the supplied file. See [MEMBERSHIP.md](MEMBERSHIP.md) for the complete schema, license and coverage limitations. Membership rows are not option-chain quotes/OI and are always marked non-paper-eligible.
+
 ## Bounded official NSE UDiFF download
 
 The standard-library `download-nse-udiff` command is a bounded data-supply tool for explicitly supplied ISO dates. It does not crawl NSE, discover date ranges, place orders, or create a live service.
