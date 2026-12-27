@@ -10,6 +10,22 @@ These connectors add clients for two open-source NSE data platforms to the exist
 - Both connectors require truthful timestamps. A response/server timestamp is not proof that option-chain quotes and the underlying quote are synchronized.
 - Official monthly expiry and lot size must still come from the caller or authorized UDiFF metadata. Connector-provided lot sizes are not used to configure the strategy.
 
+## Bounded official NSE UDiFF download
+
+The standard-library `download-nse-udiff` command is a bounded data-supply tool for explicitly supplied ISO dates. It does not crawl NSE, discover date ranges, place orders, or create a live service.
+
+```bash
+PYTHONPATH=. python3 -m backtest_prep download-nse-udiff \
+  2026-09-15 2026-09-29 \
+  --output /path/outside/repository/nse-udiff \
+  --manifest /path/outside/repository/nse-sources.json \
+  --timeout 15 --max-files 31 --max-bytes 20971520
+```
+
+Each date maps to the official F&O UDiFF ZIP path on `nsearchives.nseindia.com`, with one attempt to the same path on `archives.nseindia.com` if the first request or ZIP validation fails. The fallback is only a bounded fallback attempt; a live check during this change returned 503 and is not claimed as verified. Requests are sequential, have a timeout, and are limited by file count and compressed bytes. Expanded ZIP content is also capped. Files are written atomically only after ZIP and UDiFF-header validation. The optional manifest records the successful source URL, byte count, and SHA-256 checksum; keep market data and manifests outside the repository unless the repository owner explicitly authorizes otherwise.
+
+These are end-of-day contract/OI/price files. They can supply official monthly expiry and lot-size metadata, but they cannot verify the frozen 15:00 entry or 15:15 exit and must not be used as exact intraday fills. A 404 can mean a holiday or missing file; it is not evidence that a strategy failed.
+
 ## NSE Option Chain Database
 
 Source: [sajal101agrawal/nse-option-chain-database](https://github.com/sajal101agrawal/nse-option-chain-database), MIT. The upstream service uses NSE/Samco and optional Kite/Dhan sources; their terms and access controls still apply. Its README also warns that admin routes need protection, so do not expose the service publicly.

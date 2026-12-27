@@ -213,6 +213,12 @@ def plugin_status():
             "detail": "Optional OHLCV downloader; not an option-chain adapter",
         },
         {
+            "name": "nse_udiff_download",
+            "kind": "data_download",
+            "available": True,
+            "detail": "Bounded explicit-date official NSE UDiFF ZIP downloader; EOD data only",
+        },
+        {
             "name": "backtrader",
             "kind": "external_engine",
             "available": False,

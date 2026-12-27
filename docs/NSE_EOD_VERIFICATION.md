@@ -62,13 +62,24 @@ Summary:
 
 ## Reproduce
 
+Download only the required dates into a directory outside the repository, optionally recording source URLs and SHA-256 checksums:
+
+```bash
+PYTHONPATH=. python3 -m backtest_prep download-nse-udiff \
+  2026-09-15 2026-09-29 \
+  --output /path/to/nse-udiff \
+  --manifest /path/to/nse-sources.json
+```
+
+Then run the existing verification commands:
+
 ```bash
 PYTHONPATH=. python3 -m backtest_prep verify-nse-contracts /path/to/max-pain.json /path/to/nse-udiff
 PYTHONPATH=. python3 -m backtest_prep verify-nse-contracts /path/to/jade.json /path/to/nse-udiff
 PYTHONPATH=. python3 -m backtest_prep verify-nse-eod /path/to/max-pain.json /path/to/nse-udiff
 ```
 
-The directory must contain the official `BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip` files for the required dates.
+The directory must contain the official `BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip` files for the required dates. The downloader validates the ZIP and UDiFF header but does not turn EOD rows into intraday quotes.
 
 ## Decision boundary
 

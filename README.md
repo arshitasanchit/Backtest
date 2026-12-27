@@ -11,7 +11,7 @@ This repository prepares a standard-library Python harness for rule-based option
 - Jade Lizard and Max Pain entry-selection/settlement harnesses
 - Chiraga Parquet adapter, IV-based delta estimation and event-driven research runner
 - Published-backtest ledger and cost validator with `verify-published` CLI command
-- Official NSE UDiFF contract checks and a bounded EOD-proxy verifier with `verify-nse-contracts` and `verify-nse-eod` commands
+- Official NSE UDiFF contract checks, bounded explicit-date ZIP downloads, and an EOD-proxy verifier with `download-nse-udiff`, `verify-nse-contracts`, and `verify-nse-eod` commands
 - Generic whole-market candidate ranking with capital, loss, drawdown and liquidity filters through `market-scan`
 - Offline Max Pain paper-trading bot with simulated cash, margin and ledger through `paper-trade`
 - Read-only NSE option-chain JSON to paper-snapshot conversion through `nse-snapshot`
@@ -29,6 +29,7 @@ python3 -m unittest discover -s tests -v
 PYTHONPATH=. python3 -m backtest_prep validate-quotes data/example_quotes.csv
 PYTHONPATH=. python3 -m backtest_prep metrics data/example_trades.csv
 PYTHONPATH=. python3 -m backtest_prep verify-published /path/to/published-strategy.json --published-after-costs 9990
+PYTHONPATH=. python3 -m backtest_prep download-nse-udiff 2026-09-15 2026-09-29 --output /path/to/nse-udiff --manifest /path/to/nse-sources.json
 PYTHONPATH=. python3 -m backtest_prep verify-nse-contracts /path/to/published-strategy.json /path/to/nse-udiff
 PYTHONPATH=. python3 -m backtest_prep verify-nse-eod /path/to/max-pain.json /path/to/nse-udiff
 PYTHONPATH=. python3 -m backtest_prep market-scan /path/to/candidates.json --min-volume 100 --min-oi 1000 --require-quotes
@@ -39,7 +40,7 @@ PYTHONPATH=. python3 -m backtest_prep engine plugins
 PYTHONPATH=. python3 -m backtest_prep engine run /path/to/engine-config.json --output result.json
 ```
 
-The research command requires `pyarrow` in the Python environment. It reads Parquet files from a local directory and writes full trade-level JSON results. The market-scan command ranks supplied candidate JSON; see `docs/MARKET_SCAN.md` for its schema and whole-market limitations. The paper-trade command runs the offline Max Pain paper simulator; see `docs/PAPER_TRADING.md` for rules and safety boundaries. The nse-snapshot command converts an authorized read-only NSE option-chain export; see `docs/NSE_LIVE_SNAPSHOT.md` for its source-test results and data boundaries. The unified engine facade and all mode/config examples are in [docs/ENGINE.md](docs/ENGINE.md); external connector configs and safety boundaries are in [docs/EXTERNAL_DATA.md](docs/EXTERNAL_DATA.md); the free/open-source repository review is in [docs/ENGINE_REPOS.md](docs/ENGINE_REPOS.md). External engines are not bundled and no real-order connection is provided.
+The research command requires `pyarrow` in the Python environment. It reads Parquet files from a local directory and writes full trade-level JSON results. The market-scan command ranks supplied candidate JSON; see `docs/MARKET_SCAN.md` for its schema and whole-market limitations. The paper-trade command runs the offline Max Pain paper simulator; see `docs/PAPER_TRADING.md` for rules and safety boundaries. The nse-snapshot command converts an authorized read-only NSE option-chain export; see `docs/NSE_LIVE_SNAPSHOT.md` for its source-test results and data boundaries. The download-nse-udiff command fetches only explicitly supplied dates from official NSE archive hosts, validates each ZIP, and optionally records SHA-256/source metadata; its EOD files cannot verify exact intraday fills. The unified engine facade and all mode/config examples are in [docs/ENGINE.md](docs/ENGINE.md); external connector configs and safety boundaries are in [docs/EXTERNAL_DATA.md](docs/EXTERNAL_DATA.md); the free/open-source repository review is in [docs/ENGINE_REPOS.md](docs/ENGINE_REPOS.md). External engines are not bundled and no real-order connection is provided.
 
 The example files are intentionally not included because real market data must be authorized and supplied separately.
 

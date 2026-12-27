@@ -16,6 +16,13 @@ def main(argv=None) -> None:
     verify_parser = subparsers.add_parser("verify-published")
     verify_parser.add_argument("json_path")
     verify_parser.add_argument("--published-after-costs", type=float)
+    download_parser = subparsers.add_parser("download-nse-udiff")
+    download_parser.add_argument("dates", nargs="+")
+    download_parser.add_argument("--output", required=True)
+    download_parser.add_argument("--manifest")
+    download_parser.add_argument("--timeout", type=float, default=15)
+    download_parser.add_argument("--max-files", type=int, default=31)
+    download_parser.add_argument("--max-bytes", type=int, default=20 * 1024 * 1024)
     nse_parser = subparsers.add_parser("verify-nse-eod")
     nse_parser.add_argument("json_path")
     nse_parser.add_argument("directory")
@@ -72,6 +79,25 @@ def main(argv=None) -> None:
 
         detail = json.loads(Path(args.json_path).read_text(encoding="utf-8"))
         result = validate_published_backtest(detail, args.published_after_costs)
+    elif args.command == "download-nse-udiff":
+        from .nse_download import download_nse_udiff
+
+        records = download_nse_udiff(
+            args.dates,
+            args.output,
+            timeout=args.timeout,
+            max_files=args.max_files,
+            max_bytes=args.max_bytes,
+            manifest=args.manifest,
+        )
+        result = {
+            "mode": "nse_udiff_download",
+            "files": len(records),
+            "bytes": sum(record["bytes"] for record in records),
+            "output": args.output,
+            "manifest": args.manifest,
+            "sources": records,
+        }
     elif args.command == "verify-nse-eod":
         from .nse import run_nse_eod_proxy
 

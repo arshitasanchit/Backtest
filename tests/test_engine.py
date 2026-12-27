@@ -386,6 +386,7 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(plugins["json"]["available"])
         self.assertTrue(plugins["nse_http"]["available"])
         self.assertTrue(plugins["nse_udiff"]["available"])
+        self.assertTrue(plugins["nse_udiff_download"]["available"])
         self.assertTrue(plugins["http_json"]["available"])
 
     def test_invalid_mode_strategy_and_adapter_are_rejected(self):
