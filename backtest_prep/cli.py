@@ -51,6 +51,12 @@ def main(argv=None) -> None:
     research_parser.add_argument("--output", required=True)
     research_parser.add_argument("--lot-size", type=int, default=65)
     research_parser.add_argument("--brokerage-per-order", type=float, default=20.0)
+    engine_parser = subparsers.add_parser("engine")
+    engine_subparsers = engine_parser.add_subparsers(dest="engine_command", required=True)
+    engine_run_parser = engine_subparsers.add_parser("run")
+    engine_run_parser.add_argument("config")
+    engine_run_parser.add_argument("--output")
+    engine_subparsers.add_parser("plugins")
     args = parser.parse_args(argv)
     if args.command == "validate-quotes":
         snapshots = load_snapshots_csv(args.csv_path)
@@ -133,7 +139,18 @@ def main(argv=None) -> None:
                 "open_positions": len(result["open_positions"]),
                 "metrics": result["metrics"],
             }
-    else:
+    elif args.command == "engine":
+        from .engine import Engine, load_config, plugin_status
+
+        if args.engine_command == "plugins":
+            result = {"plugins": plugin_status()}
+        else:
+            config = load_config(args.config)
+            result = Engine().run(config)
+            if args.output:
+                Path(args.output).write_text(json.dumps(result, indent=2), encoding="utf-8")
+                result = {"output": args.output, "mode": config.get("mode")}
+    elif args.command == "research":
         from .research import run_research_backtests
 
         paths = sorted(Path(args.directory).glob("*.parquet"))
