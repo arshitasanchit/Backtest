@@ -1,0 +1,99 @@
+# External read-only data connectors
+
+These connectors add clients for two open-source NSE data platforms to the existing engine. They do not start either service, do not place orders, and do not expose a sandbox service publicly.
+
+## Safety boundaries
+
+- `base_url` must be loopback-only: `127.0.0.1`, `localhost`, or `::1`. Remote URLs, URL-embedded credentials, query strings, and fragments are rejected.
+- The NSE DB connector uses only its documented read endpoints. The OpenAlgo connector uses only `POST /api/v1/optionchain`; it has no order, position, cancellation, or analyzer-toggle methods.
+- OpenAlgo keys must be named by `api_key_env` and read from the environment. Inline `api_key` config is rejected. Never paste keys into chat, config files, logs, or commits.
+- Both connectors require truthful timestamps. A response/server timestamp is not proof that option-chain quotes and the underlying quote are synchronized.
+- Official monthly expiry and lot size must still come from the caller or authorized UDiFF metadata. Connector-provided lot sizes are not used to configure the strategy.
+
+## NSE Option Chain Database
+
+Source: [sajal101agrawal/nse-option-chain-database](https://github.com/sajal101agrawal/nse-option-chain-database), MIT. The upstream service uses NSE/Samco and optional Kite/Dhan sources; their terms and access controls still apply. Its README also warns that admin routes need protection, so do not expose the service publicly.
+
+### Live option chain
+
+Start and authorize the NSE DB service separately on `127.0.0.1:8001`, then use:
+
+```json
+{
+  "mode": "paper",
+  "data": {
+    "type": "nse_db",
+    "kind": "live",
+    "symbol": "NIFTY",
+    "timestamp": "2026-01-15 15:00:00",
+    "expiry": "2026-01-29"
+  },
+  "lot_size": 65,
+  "official_expiries": ["2026-01-29"],
+  "initial_cash": 100000,
+  "costs_per_order": 20,
+  "margin_per_lot": 1000
+}
+```
+
+If `timestamp` is omitted, the adapter uses `nse_option_chain_timestamp` when the provider supplies it; otherwise it stops instead of inventing a time. The response expiry must match the requested expiry. NSE DB decimal IV values are converted to the percentage units expected by this repository.
+
+### Historical EOD export
+
+```json
+{
+  "mode": "export_snapshots",
+  "data": {
+    "type": "nse_db",
+    "kind": "history",
+    "symbol": "NIFTY",
+    "trade_date": "2026-01-15",
+    "expiry_date": "2026-01-29"
+  },
+  "output": "/path/to/nse-db-history.json"
+}
+```
+
+The upstream history endpoint returns daily OHLC/close, OI, volume, IV, and delta fields, not exact 15:00/15:15 intraday quotes. The export labels the snapshot as EOD and uses a `15:30` close label unless the caller supplies an explicit label. **Paper mode rejects this batch** because EOD data cannot verify the frozen exact-time entry/exit rules. The normalized JSON and its `metadata.granularity = "eod"` marker are intended for separate research, not as proof of a Max Pain backtest.
+
+## OpenAlgo
+
+Source: [marketcalls/openalgo](https://github.com/marketcalls/openalgo), AGPL-3.0. A local OpenAlgo instance and an authorized broker/data connection are required separately. Broker market-data entitlement and history availability vary by adapter and account.
+
+Set the API key in the environment, for example with the variable name `OPENALGO_API_KEY`, without placing its value in this repository. Then use:
+
+```json
+{
+  "mode": "paper",
+  "data": {
+    "type": "openalgo",
+    "kind": "live",
+    "api_key_env": "OPENALGO_API_KEY",
+    "timestamp": "2026-01-15 15:00:00",
+    "expiry": "2026-01-29",
+    "underlying": "NIFTY",
+    "exchange": "NSE_INDEX"
+  },
+  "lot_size": 65,
+  "official_expiries": ["2026-01-29"],
+  "initial_cash": 100000,
+  "costs_per_order": 20,
+  "margin_per_lot": 1000
+}
+```
+
+The adapter sends the key only in the OpenAlgo option-chain request body. It requires an explicit quote timestamp because OpenAlgo's `server_ts` is not proof of quote synchronization. Omit `strike_count` when the full chain is needed for Max Pain; a restricted chain can produce an invalid max-pain calculation. `with_greeks` defaults to true.
+
+OpenAlgo's response `forward_price` is deliberately ignored. The strategy uses only an explicitly supplied authorized monthly forward, or spot as its documented fallback. OpenAlgo's generic `/history` OHLCV endpoint is not an option-chain/OI/IV history feed and is not wired as a Max Pain backtest data source.
+
+For a bounded entry/exit replay, paper `data` may be a list of source configs instead of one object. Each item is loaded independently and the snapshots are sorted by the existing paper bot. This is not a continuous polling or 24/7 live-trading loop; every timestamp and source still needs authorization and validation.
+
+## Snapshot export and paper eligibility
+
+`engine run` with `mode: "export_snapshots"` writes normalized snapshot JSON plus source/granularity metadata. Live batches are marked `paper_eligible: true`; EOD history batches are marked false and are rejected by paper mode. Export does not independently verify a strategy or make EOD data suitable for exact-time rules.
+
+The existing `research` mode remains Chiraga-Parquet-only. A genuine Max Pain verification still needs authorized intraday option-chain history with executable quotes, OI, truthful timestamps, official contracts, and out-of-sample validation.
+
+## Tests
+
+`tests/test_external_adapters.py` uses injected fake openers and fixtures only. It covers NSE DB live/history mapping, OpenAlgo live mapping, IV units, environment-key handling, loopback restrictions, EOD export/rejection, and OI-without-price rejection. No real network request or broker connection is made by the tests.

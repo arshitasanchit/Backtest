@@ -33,7 +33,7 @@ Paper mode currently supports only `max_pain_call_writing`. It uses the existing
 }
 ```
 
-Use `data.path` instead of `data.paths` for one CSV file. `official_expiries` must contain official monthly expiry dates in `YYYY-MM-DD` form and `lot_size` must be the official lot size. The existing frozen rules apply: exact 15:00 IST entry, the eligible 3–15 day window, OI-based max pain, and expiry exit at or after 15:15 IST. Missing exit quotes are not filled from stale data.
+Use `data.path` instead of `data.paths` for one CSV file. For a bounded multi-snapshot replay, `data` can also be a list of source configs; the existing paper bot sorts and executes them without creating a continuous live polling loop. `official_expiries` must contain official monthly expiry dates in `YYYY-MM-DD` form and `lot_size` must be the official lot size. The existing frozen rules apply: exact 15:00 IST entry, the eligible 3–15 day window, OI-based max pain, and expiry exit at or after 15:15 IST. Missing exit quotes are not filled from stale data.
 
 Instead of manually supplying those two contract fields, an authorized local NSE UDiFF directory can supply the official metadata:
 
@@ -155,6 +155,20 @@ Install the optional dependency separately with `pip install openchart` if you i
 
 The timestamp must be truthful and supplied by the caller; the HTTP adapter does not prove that the option-chain quotes and index quote are synchronized. Do not use an endpoint that requires bypassing access controls, and do not put API keys in the URL. The generic `http_json` adapter remains available when the response already uses the normalized snapshot schema below.
 
+### Snapshot export
+
+`export_snapshots` loads any configured snapshot adapter and writes normalized JSON with source/granularity metadata:
+
+```json
+{
+  "mode": "export_snapshots",
+  "data": {"type": "json", "path": "/path/to/input-snapshots.json"},
+  "output": "/path/to/normalized-snapshots.json"
+}
+```
+
+Live external batches can be paper-eligible; EOD history batches are explicitly marked false and are rejected by paper mode. See [EXTERNAL_DATA.md](EXTERNAL_DATA.md) for the NSE DB and OpenAlgo connector configs and security boundaries.
+
 ## Data and contract adapters
 
 | Name | Config | What it does | Important boundary |
@@ -163,6 +177,8 @@ The timestamp must be truthful and supplied by the caller; the HTTP adapter does
 | `json` | `path` or `paths` | Loads one or more normalized snapshot JSON files | Local files only; same normalized schema as HTTP JSON |
 | `nse_json` | `path`, `timestamp`, optional `underlying`, `expiry`, `spot`, `forward` | Converts a saved NSE option-chain JSON response to a snapshot | Does not fetch live data or prove timestamp synchronization; caller supplies official contract inputs |
 | `nse_http` | `url`, `timestamp`, optional `underlying`, `expiry`, `spot`, `forward` | Performs one read-only GET and converts raw NSE option-chain JSON | User must supply an authorized URL and truthful timestamp; no polling or synchronization claim |
+| `nse_db` | `kind: live` or `history`, `symbol`, `trade_date`/`timestamp`, `expiry` | Loopback read-only NSE DB live chain or EOD history export | External service required; EOD batches are not paper-eligible; see [EXTERNAL_DATA.md](EXTERNAL_DATA.md) |
+| `openalgo` | `kind: live`, `api_key_env`, `timestamp`, `expiry`, `underlying`, `exchange` | Loopback read-only OpenAlgo option-chain client | Local OpenAlgo/broker service and env key required; no order methods; see [EXTERNAL_DATA.md](EXTERNAL_DATA.md) |
 | `chiraga` | `path` or `paths` | Loads Chiraga Parquet snapshots | Requires `pyarrow`; research assumptions still apply |
 | `http_json` | `url`, optional `api_key_env`, `api_key_header`, `timeout` | Performs a read-only GET and loads normalized snapshot JSON | Provider-specific response mapping is still required; no trading endpoint is supported |
 | `nse_udiff` | `contract.directory`, `contract.entry_date` | Loads official expiry and lot-size metadata for paper mode | Metadata only; EOD prices are not used as intraday fills |
@@ -204,7 +220,7 @@ A top-level `data` list is accepted as an alternative to `snapshots`. Quote time
 PYTHONPATH=. python3 -m backtest_prep engine plugins
 ```
 
-The built-in CSV, normalized JSON, NSE JSON/HTTP, UDiFF contract, Chiraga, and normalized HTTP JSON adapters are available subject to their local dependencies and input authorization. OpenChart availability is reported separately and requires the optional package.
+The built-in CSV, normalized JSON, NSE JSON/HTTP, NSE DB, OpenAlgo, UDiFF contract, Chiraga, and normalized HTTP JSON adapters are available subject to their local services, dependencies, and input authorization. OpenChart availability is reported separately and requires the optional package.
 
 Backtrader, NautilusTrader, Freqtrade, and TuringTrader are listed as `external_engine` plugins with `available: false` and an explicit “not bundled” detail. They are alternative external systems, not hidden unified runners in this repository. Freqtrade is also crypto-focused rather than an NSE options engine. No integration or compatibility is claimed for them until a real adapter and tests are added. The additional free/open-source repository review, including Bhav and nselib, is recorded in [ENGINE_REPOS.md](ENGINE_REPOS.md).
 
@@ -221,7 +237,7 @@ Backtrader, NautilusTrader, Freqtrade, and TuringTrader are listed as `external_
 Run the complete local checks with:
 
 ```bash
-python3 -m py_compile backtest_prep/adapters.py backtest_prep/engine.py backtest_prep/nse.py backtest_prep/cli.py
+python3 -m py_compile backtest_prep/adapters.py backtest_prep/external_adapters.py backtest_prep/engine.py backtest_prep/nse.py backtest_prep/cli.py
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 git diff --check
 ```

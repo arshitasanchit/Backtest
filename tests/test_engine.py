@@ -13,6 +13,7 @@ from backtest_prep.adapters import (
     HttpNseJsonDataAdapter,
     OpenChartDownloader,
     PluginUnavailableError,
+    SnapshotBatch,
     create_data_adapter,
 )
 from backtest_prep.cli import main
@@ -311,6 +312,34 @@ class EngineTests(unittest.TestCase):
             "official-udiff", "2026-01-15", max_days=15, expiry=None
         )
         self.assertEqual(result["official_contract"], contract)
+        self.assertEqual(result["closed_trades"][0]["net_pnl"], 935)
+
+    def test_data_source_list_runs_bounded_paper_replay(self):
+        entry, exit_snapshot = paper_snapshots()
+        batches = {
+            "entry": SnapshotBatch([entry], paper_eligible=True, granularity="intraday"),
+            "exit": SnapshotBatch([exit_snapshot], paper_eligible=True, granularity="intraday"),
+        }
+
+        class Adapter:
+            def load(self, config):
+                return batches[config["name"]]
+
+        result = Engine(adapters={"openalgo": Adapter()}).run(
+            {
+                "mode": "paper",
+                "data": [
+                    {"type": "openalgo", "name": "entry"},
+                    {"type": "openalgo", "name": "exit"},
+                ],
+                "lot_size": 65,
+                "official_expiries": ["2026-01-29"],
+                "initial_cash": 100000,
+                "costs_per_order": 20,
+                "margin_per_lot": 1000,
+            }
+        )
+        self.assertEqual(len(result["closed_trades"]), 1)
         self.assertEqual(result["closed_trades"][0]["net_pnl"], 935)
 
     def test_research_dispatch_uses_existing_research_runner(self):

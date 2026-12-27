@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -17,6 +18,12 @@ class AdapterError(RuntimeError):
 
 class PluginUnavailableError(AdapterError):
     pass
+
+
+class SnapshotBatch(list):
+    def __init__(self, values=(), **metadata):
+        super().__init__(values)
+        self.metadata = metadata
 
 
 def _number(mapping, key, default=None):
@@ -64,6 +71,14 @@ def load_snapshot_mapping(payload) -> list[ChainSnapshot]:
     if not isinstance(payload, list) or not payload:
         raise ValueError("expected a non-empty snapshots list")
     return [snapshot_from_mapping(item) for item in payload]
+
+
+def snapshots_to_mapping(snapshots):
+    payload = {"snapshots": [asdict(snapshot) for snapshot in snapshots]}
+    metadata = getattr(snapshots, "metadata", None)
+    if metadata:
+        payload["metadata"] = metadata
+    return payload
 
 
 def _paths(config):
@@ -194,6 +209,14 @@ class OpenChartDownloader:
 
 
 def create_data_adapter(name):
+    if name == "nse_db":
+        from .external_adapters import NseDbDataAdapter
+
+        return NseDbDataAdapter()
+    if name == "openalgo":
+        from .external_adapters import OpenAlgoDataAdapter
+
+        return OpenAlgoDataAdapter()
     adapters = {
         "csv": CsvDataAdapter,
         "json": JsonDataAdapter,

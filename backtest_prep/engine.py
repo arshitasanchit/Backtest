@@ -2,7 +2,7 @@ import json
 from importlib.util import find_spec
 from pathlib import Path
 
-from .adapters import OpenChartDownloader, create_data_adapter
+from .adapters import OpenChartDownloader, SnapshotBatch, create_data_adapter, snapshots_to_mapping
 from .market_scan import ScanFilters, rank_candidates
 from .nse import load_official_contract
 from .paper_trading import PaperTradingBot
@@ -13,7 +13,16 @@ class Engine:
     def __init__(self, adapters=None, openchart_downloader=None):
         self.adapters = adapters if adapters is not None else {
             name: create_data_adapter(name)
-            for name in ("csv", "json", "nse_json", "nse_http", "chiraga", "http_json")
+            for name in (
+                "csv",
+                "json",
+                "nse_json",
+                "nse_http",
+                "nse_db",
+                "openalgo",
+                "chiraga",
+                "http_json",
+            )
         }
         self.openchart_downloader = openchart_downloader or OpenChartDownloader()
 
@@ -27,9 +36,27 @@ class Engine:
             return self._run_market_scan(config)
         if mode == "openchart_download":
             return self.openchart_downloader.download(config)
+        if mode == "export_snapshots":
+            return self._export_snapshots(config)
         raise ValueError(f"unknown engine mode: {mode}")
 
     def _load_snapshots(self, data):
+        if isinstance(data, list):
+            if not data:
+                raise ValueError("data source list cannot be empty")
+            batches = [self._load_snapshots(item) for item in data]
+            snapshots = [snapshot for batch in batches for snapshot in batch]
+            metadata = [getattr(batch, "metadata", {}) or {} for batch in batches]
+            granularities = {item.get("granularity", "intraday") for item in metadata}
+            return SnapshotBatch(
+                snapshots,
+                sources=metadata,
+                paper_eligible=all(item.get("paper_eligible", True) for item in metadata),
+                granularity=granularities.pop() if len(granularities) == 1 else "mixed",
+                timestamp_synchronization_proven=all(
+                    item.get("timestamp_synchronization_proven", False) for item in metadata
+                ),
+            )
         adapter_name = data.get("type")
         try:
             adapter = self.adapters[adapter_name]
@@ -42,6 +69,9 @@ class Engine:
         if strategy != "max_pain_call_writing":
             raise ValueError("paper mode currently supports only max_pain_call_writing")
         snapshots = self._load_snapshots(config["data"])
+        metadata = getattr(snapshots, "metadata", {}) or {}
+        if metadata.get("paper_eligible") is False or metadata.get("granularity") == "eod":
+            raise ValueError("EOD history cannot be used for exact intraday paper entries")
         contract = config.get("contract")
         if contract is None:
             lot_size = config["lot_size"]
@@ -72,6 +102,20 @@ class Engine:
         if official_contract is not None:
             result["official_contract"] = official_contract
         return result
+
+    def _export_snapshots(self, config):
+        snapshots = self._load_snapshots(config["data"])
+        output = Path(config["output"])
+        output.write_text(
+            json.dumps(snapshots_to_mapping(snapshots), indent=2), encoding="utf-8"
+        )
+        return {
+            "mode": "snapshots_export",
+            "output": str(output),
+            "snapshots": len(snapshots),
+            "quotes": sum(len(snapshot.quotes) for snapshot in snapshots),
+            "metadata": getattr(snapshots, "metadata", {}),
+        }
 
     def _run_research(self, config):
         data = config["data"]
@@ -131,6 +175,18 @@ def plugin_status():
             "kind": "data_adapter",
             "available": True,
             "detail": "Read-only GET of a user-supplied NSE option-chain JSON URL",
+        },
+        {
+            "name": "nse_db",
+            "kind": "data_adapter",
+            "available": True,
+            "detail": "Loopback read-only NSE DB live chains and EOD history export; service required",
+        },
+        {
+            "name": "openalgo",
+            "kind": "data_adapter",
+            "available": True,
+            "detail": "Loopback read-only OpenAlgo option-chain client; local service and API key required",
         },
         {
             "name": "nse_udiff",
