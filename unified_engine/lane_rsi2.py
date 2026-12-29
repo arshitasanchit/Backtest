@@ -11,7 +11,8 @@ Rules (no lookahead — signals at close, executed at next open):
   per position
 - Costs: IndianCostModel (EQUITY, NRML)
 
-Risk barriers (rukawatay) — optional, off by default:
+Risk barriers (rukawatay) — ON by default (5% daily loss / 20% drawdown);
+pass None to disable:
 - max_daily_loss_pct: block new entries for the rest of a day once that
   day's realized loss exceeds this fraction of capital
 - max_drawdown_pct: permanently halt new entries once realized drawdown
@@ -54,8 +55,8 @@ def backtest(df: pd.DataFrame, capital: float = 20000.0,
              risk_pct: float = 0.02, stop_pct: float = 0.05,
              max_hold: int = 10, rsi_entry: float = 10,
              rsi_exit: float = 50,
-             max_daily_loss_pct: Optional[float] = None,
-             max_drawdown_pct: Optional[float] = None) -> dict:
+             max_daily_loss_pct: Optional[float] = 0.05,
+             max_drawdown_pct: Optional[float] = 0.20) -> dict:
     """Backtest the strategy on a daily OHLC dataframe.
 
     Returns {'trades': [...], 'summary': {...}}. Each trade carries
