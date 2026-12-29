@@ -69,6 +69,12 @@ class TestEngineImports(unittest.TestCase):
         from order_book import OrderBook, OrderBookLevel
         self.assertTrue(hasattr(OrderBook, 'from_nse_quote'))
 
+    def test_lane_rsi2(self):
+        from lane_rsi2 import backtest, compute_indicators, block_report
+        self.assertTrue(callable(backtest))
+        self.assertTrue(callable(compute_indicators))
+        self.assertTrue(callable(block_report))
+
 
 class TestPayoffCalculation(unittest.TestCase):
     """Test payoff calculations."""
@@ -185,6 +191,72 @@ class TestOrderBook(unittest.TestCase):
         self.assertEqual(book.imbalance(), 50.0)
         self.assertEqual(book.spread(), (0.0, 0.0))
         self.assertEqual(book.signal(), "neutral")
+
+
+class TestLaneRsi2(unittest.TestCase):
+    """Test Lane RSI(2) strategy module."""
+
+    def _synthetic_df(self):
+        import pandas as pd
+        import numpy as np
+        dates = pd.bdate_range('2020-01-01', periods=260)
+        close = list(np.linspace(100, 120, 200))
+        close += [80, 74, 78, 85, 92, 100]  # sharp dip then recovery
+        close += list(np.linspace(102, 130, 260 - len(close)))
+        close = close[:260]
+        df = pd.DataFrame({
+            'Open': close, 'High': [c + 1 for c in close],
+            'Low': [c - 1 for c in close], 'Close': close,
+            'Volume': [1000] * 260,
+        }, index=dates)
+        df.index.name = 'Date'
+        return df
+
+    def test_indicators(self):
+        import pandas as pd
+        from lane_rsi2 import compute_indicators
+        df = compute_indicators(self._synthetic_df())
+        self.assertIn('rsi2', df.columns)
+        self.assertIn('sma200', df.columns)
+        expected = df['Close'].rolling(200).mean()
+        pd.testing.assert_series_equal(df['sma200'], expected,
+                                       check_names=False)
+
+    def test_backtest_structure_and_no_lookahead(self):
+        from lane_rsi2 import backtest
+        result = backtest(self._synthetic_df())
+        self.assertIn('trades', result)
+        self.assertIn('summary', result)
+        for key in ('trades', 'win_rate', 'net_pnl', 'max_drawdown'):
+            self.assertIn(key, result['summary'])
+        for t in result['trades']:
+            self.assertGreater(t['entry_date'], t['signal_date'],
+                               'entry must be after signal (no lookahead)')
+            self.assertIn('net', t)
+
+    def test_block_report(self):
+        from lane_rsi2 import block_report
+        trades = [
+            {'year': 2017, 'net': 100.0},
+            {'year': 2018, 'net': -50.0},
+            {'year': 2020, 'net': 200.0},
+            {'year': 2023, 'net': 300.0},
+        ]
+        blocks = block_report(trades)
+        self.assertEqual(blocks[0], 50.0)   # 2017-2018
+        self.assertEqual(blocks[1], 200.0)  # 2019-2021
+        self.assertEqual(blocks[2], 300.0)  # 2022-2024
+
+    def test_drawdown_barrier_halts_entries(self):
+        from lane_rsi2 import backtest
+        result = backtest(self._synthetic_df(), max_drawdown_pct=0.0)
+        self.assertEqual(result['summary']['trades'], 0)
+        self.assertTrue(result['summary']['halted'])
+
+    def test_daily_loss_barrier_blocks_entries(self):
+        from lane_rsi2 import backtest
+        result = backtest(self._synthetic_df(), max_daily_loss_pct=0.0)
+        self.assertEqual(result['summary']['trades'], 0)
 
 
 if __name__ == '__main__':
