@@ -10,6 +10,7 @@ from .jugaad_source import JugaadDataSource
 from .nse_browser_source import NSEBrowserSource
 from .openbb_source import OpenBBSource
 from .nse_historical_source import NSEHistoricalOptionsSource
+from .nse_bhavcopy_source import NSEBhavcopySource
 
 log = logging.getLogger(__name__)
 
@@ -20,11 +21,12 @@ class DataSourceFactory:
     Tries sources in order of preference and returns the first available one.
     """
 
-    # Order of preference: NseIndiaApi > jugaad-data > OpenBB > NSEHistorical > NSEBrowser > nselib > nsedt
+    # Order of preference: NseIndiaApi > jugaad-data > OpenBB > NSEBhavcopy > NSEHistorical > NSEBrowser > nselib > nsedt
     _SOURCE_CLASSES = [
         NseIndiaApiSource,
         JugaadDataSource,
         OpenBBSource,
+        NSEBhavcopySource,
         NSEHistoricalOptionsSource,
         NSEBrowserSource,
         NselibSource,
