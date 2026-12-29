@@ -4,6 +4,7 @@ Provides:
 - Bar-by-bar backtest engine for options strategies
 - Jade Lizard backtest with leg-by-leg P&L
 - Max Pain Call Writing backtest
+- Real data backtest using OpenBB/yfinance historical data
 - Trade tracking with Indian charges
 - Performance metrics (P&L, win rate, drawdown, profit factor)
 
@@ -11,7 +12,7 @@ Inspired by arshitasanchit/Backtest (metrics) and market-lab (cost model).
 """
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, date, timedelta
 from typing import Optional
 
 import numpy as np
@@ -148,6 +149,193 @@ class OptionsBacktestEngine:
         self.initial_capital = initial_capital
         self.lot_size = lot_size
         self.cost_model = IndianCostModel(product=ProductType.NRML)
+
+    # -- Real Data Backtest ------------------------------------------------
+
+    def generate_option_chain_from_real_data(
+        self,
+        symbol: str = "NIFTY",
+        days: int = 90,
+        iv: float = 0.15,
+        risk_free_rate: float = 0.065,
+        strikes_count: int = 10,
+    ) -> pd.DataFrame:
+        """Generate option chain from REAL historical underlying data.
+
+        Fetches real NIFTY/index historical data from OpenBB/yfinance,
+        then generates option prices using Black-Scholes model.
+
+        Args:
+            symbol: Underlying symbol (NIFTY, SBIN, etc.)
+            days: Number of days of historical data
+            iv: Implied volatility assumption
+            risk_free_rate: Risk-free rate
+            strikes_count: Number of strikes around ATM
+
+        Returns:
+            DataFrame with timestamp, strike, underlying, ce_ltp, pe_ltp, etc.
+        """
+        from data_sources.openbb_source import OpenBBSource
+
+        source = OpenBBSource()
+        if not source._available:
+            raise RuntimeError("OpenBB data source not available")
+
+        to_date = date.today()
+        from_date = to_date - timedelta(days=days)
+
+        # Fetch real historical data
+        hist = source.get_historical_data(symbol, from_date, to_date, period=f"{days}d")
+        if hist.data.empty:
+            raise ValueError(f"No historical data for {symbol}")
+
+        df = hist.data.copy()
+        df.index = pd.to_datetime(df.index)
+
+        # Flatten MultiIndex columns if present
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = [col[0] for col in df.columns]
+
+        # Normalize column names (Close -> close, etc.)
+        col_map = {}
+        for col in df.columns:
+            col_lower = col.lower()
+            if 'close' in col_lower:
+                col_map[col] = 'close'
+            elif 'high' in col_lower:
+                col_map[col] = 'high'
+            elif 'low' in col_lower:
+                col_map[col] = 'low'
+            elif 'open' in col_lower:
+                col_map[col] = 'open'
+            elif 'vol' in col_lower:
+                col_map[col] = 'volume'
+        df = df.rename(columns=col_map)
+
+        if 'close' not in df.columns:
+            raise ValueError(f"No close column found. Got: {list(df.columns)}")
+
+        # Generate option chain for each day
+        rows = []
+        for idx, row in df.iterrows():
+            underlying = float(row["close"])
+            atm = round(underlying / 100) * 100
+            time_to_expiry = 7 / 365  # Assume 7 days to expiry
+
+            for i in range(-strikes_count // 2, strikes_count // 2 + 1):
+                strike = atm + i * 100
+                if strike <= 0:
+                    continue
+
+                ce_greeks = black_scholes_greeks(
+                    S=underlying, K=strike, T=time_to_expiry,
+                    r=risk_free_rate, sigma=iv, option_type="call",
+                )
+                pe_greeks = black_scholes_greeks(
+                    S=underlying, K=strike, T=time_to_expiry,
+                    r=risk_free_rate, sigma=iv, option_type="put",
+                )
+
+                rows.append({
+                    "timestamp": idx,
+                    "strike": strike,
+                    "underlying": underlying,
+                    "ce_ltp": max(0.05, ce_greeks["price"]),
+                    "pe_ltp": max(0.05, pe_greeks["price"]),
+                    "ce_oi": 50000,
+                    "pe_oi": 50000,
+                })
+
+        return pd.DataFrame(rows)
+
+    def backtest_jade_lizard_real(
+        self,
+        symbol: str = "NIFTY",
+        days: int = 90,
+        atm_strike: Optional[float] = None,
+        strike_interval: float = 100,
+        put_offset: int = 3,
+        call_offset1: int = 2,
+        call_offset2: int = 4,
+        hold_bars: int = 5,
+        iv: float = 0.15,
+    ) -> BacktestResult:
+        """Backtest Jade Lizard using REAL historical data.
+
+        Fetches real underlying prices from OpenBB/yfinance and generates
+        option prices using Black-Scholes. Results are based on real
+        market movements.
+
+        Args:
+            symbol: Underlying symbol (default: NIFTY)
+            days: Days of historical data to use
+            atm_strike: ATM strike (if None, uses first day's ATM)
+            iv: Implied volatility assumption
+
+        Returns:
+            BacktestResult with real data-driven trades
+        """
+        # Generate option chain from real data
+        oc_df = self.generate_option_chain_from_real_data(
+            symbol=symbol, days=days, iv=iv,
+        )
+
+        if oc_df.empty:
+            return BacktestResult(strategy_name="jade_lizard_real")
+
+        # Get ATM strike from first day
+        first_day = oc_df["timestamp"].min()
+        first_rows = oc_df[oc_df["timestamp"] == first_day]
+        if atm_strike is None:
+            atm_strike = float(first_rows["underlying"].iloc[0])
+            atm_strike = round(atm_strike / strike_interval) * strike_interval
+
+        # Run standard Jade Lizard backtest on real data
+        return self.backtest_jade_lizard(
+            oc_df,
+            atm_strike=atm_strike,
+            strike_interval=strike_interval,
+            put_offset=put_offset,
+            call_offset1=call_offset1,
+            call_offset2=call_offset2,
+            hold_bars=hold_bars,
+        )
+
+    def backtest_max_pain_real(
+        self,
+        symbol: str = "NIFTY",
+        days: int = 90,
+        max_pain_strike: Optional[float] = None,
+        strike_interval: float = 100,
+        otm_offset: int = 2,
+        hold_bars: int = 5,
+        iv: float = 0.15,
+    ) -> BacktestResult:
+        """Backtest Max Pain Call Writing using REAL historical data.
+
+        Fetches real underlying prices and generates option prices
+        using Black-Scholes. Results based on real market movements.
+        """
+        oc_df = self.generate_option_chain_from_real_data(
+            symbol=symbol, days=days, iv=iv,
+        )
+
+        if oc_df.empty:
+            return BacktestResult(strategy_name="max_pain_real")
+
+        first_day = oc_df["timestamp"].min()
+        first_rows = oc_df[oc_df["timestamp"] == first_day]
+        if max_pain_strike is None:
+            max_pain_strike = float(first_rows["underlying"].iloc[0])
+            max_pain_strike = round(max_pain_strike / strike_interval) * strike_interval
+
+        return self.backtest_max_pain_call_writing(
+            oc_df,
+            max_pain_strike=max_pain_strike,
+            strike_interval=strike_interval,
+            otm_offset=otm_offset,
+            hold_bars=hold_bars,
+        )
 
     # -- Jade Lizard Backtest ---------------------------------------------
 
