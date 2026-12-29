@@ -73,38 +73,58 @@ class OpenBBSource(DataSource):
         return symbol
 
     def get_historical_data(
-        self, symbol: str, from_date: date, to_date: date, timeframe: str = "1d"
+        self, symbol: str, from_date: date, to_date: date, timeframe: str = "1d",
+        period: str = "max",
     ) -> HistoricalData:
-        """Fetch historical data via OpenBB.
+        """Fetch historical data via OpenBB or direct yfinance.
 
         For Indian stocks, use .NS suffix (e.g., SBIN.NS, RELIANCE.NS).
         For indices, use ^NSEI (NIFTY), ^BSESN (SENSEX).
+
+        Args:
+            symbol: Stock/index symbol
+            from_date: Start date
+            to_date: End date
+            timeframe: Data timeframe (default: 1d)
+            period: Data period (1y, 5y, 10y, max) — default: max
         """
         self._check()
         obb_symbol = self._convert_symbol(symbol)
 
+        # Try OpenBB first, fallback to direct yfinance
+        df = None
         try:
-            # Determine if index or equity
             is_index = any(x in symbol.upper() for x in ["NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"])
-
             if is_index:
-                result = self._obb.index.price.historical(obb_symbol)
+                result = self._obb.index.price.historical(obb_symbol, period=period)
             else:
-                result = self._obb.equity.price.historical(obb_symbol)
-
+                result = self._obb.equity.price.historical(obb_symbol, period=period)
             df = result.to_dataframe()
-            if df is None or df.empty:
-                raise ValueError(f"No data for {symbol}")
+        except Exception:
+            pass
 
-            # Filter by date range
-            if len(df) > 0:
-                df.index = pd.to_datetime(df.index)
-                mask = (df.index >= pd.Timestamp(from_date)) & (df.index <= pd.Timestamp(to_date))
-                df = df[mask]
+        # Fallback to direct yfinance if OpenBB didn't work or returned limited data
+        if df is None or df.empty or len(df) < 300:
+            try:
+                import yfinance as yf
+                yf_df = yf.download(obb_symbol, period=period, progress=False)
+                if not yf_df.empty:
+                    df = yf_df
+            except ImportError:
+                pass
+            except Exception:
+                pass
 
-            return HistoricalData(symbol=symbol, timeframe=timeframe, data=df)
-        except Exception as e:
-            raise ValueError(f"OpenBB fetch failed for {symbol}: {e}")
+        if df is None or df.empty:
+            raise ValueError(f"No data for {symbol}")
+
+        # Filter by date range
+        if len(df) > 0:
+            df.index = pd.to_datetime(df.index)
+            mask = (df.index >= pd.Timestamp(from_date)) & (df.index <= pd.Timestamp(to_date))
+            df = df[mask]
+
+        return HistoricalData(symbol=symbol, timeframe=timeframe, data=df)
 
     def get_quote(self, symbol: str) -> dict:
         """Get current quote via OpenBB."""
