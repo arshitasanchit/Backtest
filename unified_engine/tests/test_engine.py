@@ -247,6 +247,17 @@ class TestLaneRsi2(unittest.TestCase):
         self.assertEqual(blocks[1], 200.0)  # 2019-2021
         self.assertEqual(blocks[2], 300.0)  # 2022-2024
 
+    def test_drawdown_barrier_halts_entries(self):
+        from lane_rsi2 import backtest
+        result = backtest(self._synthetic_df(), max_drawdown_pct=0.0)
+        self.assertEqual(result['summary']['trades'], 0)
+        self.assertTrue(result['summary']['halted'])
+
+    def test_daily_loss_barrier_blocks_entries(self):
+        from lane_rsi2 import backtest
+        result = backtest(self._synthetic_df(), max_daily_loss_pct=0.0)
+        self.assertEqual(result['summary']['trades'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

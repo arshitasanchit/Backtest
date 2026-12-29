@@ -11,6 +11,16 @@ Rules (no lookahead — signals at close, executed at next open):
   per position
 - Costs: IndianCostModel (EQUITY, NRML)
 
+Risk barriers (rukawatay) — optional, off by default:
+- max_daily_loss_pct: block new entries for the rest of a day once that
+  day's realized loss exceeds this fraction of capital
+- max_drawdown_pct: permanently halt new entries once realized drawdown
+  from peak equity exceeds this fraction of capital
+
+Barriers protect capital; they do not create winning trades. No barrier
+can produce a 100% win rate — markets are uncertain, costs turn small
+wins into losses, and gap moves can jump through stops.
+
 This is a positional (multi-day) strategy, not intraday. Past performance
 is not a guarantee of future results.
 """
@@ -43,12 +53,19 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 def backtest(df: pd.DataFrame, capital: float = 20000.0,
              risk_pct: float = 0.02, stop_pct: float = 0.05,
              max_hold: int = 10, rsi_entry: float = 10,
-             rsi_exit: float = 50) -> dict:
+             rsi_exit: float = 50,
+             max_daily_loss_pct: Optional[float] = None,
+             max_drawdown_pct: Optional[float] = None) -> dict:
     """Backtest the strategy on a daily OHLC dataframe.
 
     Returns {'trades': [...], 'summary': {...}}. Each trade carries
     signal_date (close that generated the signal) and entry_date (next
     open) so same-day execution / lookahead can be audited.
+
+    Barriers use realized (closed-trade) equity. max_daily_loss_pct
+    blocks new entries for the rest of a losing day; max_drawdown_pct
+    halts all further entries once the realized drawdown from peak
+    equity breaches the limit.
     """
     df = compute_indicators(df).reset_index()
     n = len(df)
@@ -58,13 +75,51 @@ def backtest(df: pd.DataFrame, capital: float = 20000.0,
     pending = False
     pending_signal_date = None
 
+    current_date = None
+    day_realized = 0.0
+    cumulative_net = 0.0
+    peak_equity = capital
+    halted = False
+
+    def close_trade(p, exit_px):
+        nonlocal cumulative_net, peak_equity, day_realized
+        p['exit'] = exit_px
+        g = (p['exit'] - p['entry']) * p['qty']
+        c = cost_model.round_trip_cost(
+            segment=Segment.EQUITY, entry_price=p['entry'],
+            exit_price=p['exit'], quantity=p['qty']).total
+        p['gross'] = g
+        p['costs'] = c
+        p['net'] = g - c
+        trades.append(p)
+        cumulative_net += p['net']
+        day_realized += p['net']
+        peak_equity = max(peak_equity, capital + cumulative_net)
+
     for i in range(1, n):
         bar = df.iloc[i]
+        date_str = str(bar['Date'])[:10]
+        if current_date is not None and date_str != current_date:
+            current_date = date_str
+            day_realized = 0.0
+        elif current_date is None:
+            current_date = date_str
+
         if pos is None and not pending:
+            if halted:
+                continue
+            if (max_daily_loss_pct is not None
+                    and day_realized <= -max_daily_loss_pct * capital):
+                continue
+            if (max_drawdown_pct is not None
+                    and peak_equity - (capital + cumulative_net)
+                    >= max_drawdown_pct * capital):
+                halted = True
+                continue
             if (bar['rsi2'] <= rsi_entry and bar['Close'] < bar['sma200']
                     and i + 1 < n):
                 pending = True
-                pending_signal_date = str(bar['Date'])[:10]
+                pending_signal_date = date_str
         elif pos is None and pending:
             entry = float(bar['Open'])
             qty = int((capital * risk_pct) / (entry * stop_pct))
@@ -73,7 +128,7 @@ def backtest(df: pd.DataFrame, capital: float = 20000.0,
                 pos = {
                     'entry': entry, 'qty': qty,
                     'sl': entry * (1 - stop_pct),
-                    'entry_i': i, 'entry_date': str(bar['Date'])[:10],
+                    'entry_i': i, 'entry_date': date_str,
                     'signal_date': pending_signal_date,
                     'year': int(pd.Timestamp(bar['Date']).year),
                 }
@@ -88,27 +143,18 @@ def backtest(df: pd.DataFrame, capital: float = 20000.0,
             if exit_px is None and i - pos['entry_i'] >= max_hold:
                 exit_px = float(bar['Close'])
             if exit_px is not None:
-                pos['exit'] = exit_px
-                trades.append(pos)
+                close_trade(pos, exit_px)
                 pos = None
 
     if pos is not None:
-        pos['exit'] = float(df.iloc[-1]['Close'])
-        trades.append(pos)
+        close_trade(pos, float(df.iloc[-1]['Close']))
 
     curve = [capital]
     wins = 0
     gross = costs_total = 0.0
     for t in trades:
-        g = (t['exit'] - t['entry']) * t['qty']
-        c = cost_model.round_trip_cost(
-            segment=Segment.EQUITY, entry_price=t['entry'],
-            exit_price=t['exit'], quantity=t['qty']).total
-        t['gross'] = g
-        t['costs'] = c
-        t['net'] = g - c
-        gross += g
-        costs_total += c
+        gross += t['gross']
+        costs_total += t['costs']
         if t['net'] > 0:
             wins += 1
         curve.append(curve[-1] + t['net'])
@@ -128,6 +174,7 @@ def backtest(df: pd.DataFrame, capital: float = 20000.0,
         'net_pnl': round(net, 2),
         'max_drawdown': round(max_dd, 2),
         'return_pct': round(net / capital * 100, 2),
+        'halted': halted,
     }
     return {'trades': trades, 'summary': summary}
 
