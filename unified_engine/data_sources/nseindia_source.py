@@ -116,6 +116,19 @@ class NseIndiaApiSource(DataSource):
         except Exception:
             return {"symbol": symbol, "last_price": 0}
 
+    def get_order_book(self, symbol: str) -> dict:
+        """Fetch live 5-level order book (market depth) for a symbol.
+
+        Returns the raw NSE quote dict containing the ``orderBook`` field
+        with buyPrice1..5 / buyQuantity1..5 and sellPrice1..5 /
+        sellQuantity1..5 levels.
+        """
+        self._check()
+        quote = self._nse.quote(symbol=symbol)
+        if not quote:
+            raise ValueError(f"No order book data for {symbol}")
+        return quote
+
     def get_max_pain(self, symbol: str, expiry_date: date = None) -> float:
         """Get max pain from NseIndiaApi built-in calculation.
 
