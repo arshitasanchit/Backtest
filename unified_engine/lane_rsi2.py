@@ -31,7 +31,12 @@ import pandas as pd
 
 from indian_costs import IndianCostModel, Segment, ProductType
 
-ROBUST_UNIVERSE = ['RELIANCE', 'INFY', 'LT']
+# Robust universe from 40-stock scan: net>0, latest 3y block>0, and
+# >=3 of 4 blocks positive. Selected on 2016-2026 data — re-validate on
+# new data before live use (in-sample selection caveat).
+ROBUST_UNIVERSE = ['RELIANCE', 'INFY', 'LT', 'HINDUNILVR', 'SUNPHARMA',
+                   'MARICO', 'VEDL', 'TITAN', 'TATASTEEL', 'KOTAKBANK',
+                   'AXISBANK', 'DIVISLAB']
 
 
 def rsi(series: pd.Series, period: int = 2) -> pd.Series:
