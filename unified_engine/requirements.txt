@@ -1,0 +1,15 @@
+# Core dependencies
+pandas>=2.0
+numpy>=1.24
+scipy>=1.10
+pyyaml>=6.0
+
+# Backtesting & trading (from original Options-Trading-Bot)
+backtrader>=1.9
+kiteconnect>=4.0
+
+# NSE data sources (install any/all)
+nseindia-api>=5.0      # Recommended — retry, cookie handling, compiled option chain
+jugaad-data>=2.0       # Live quotes, historical data, market status
+nselib>=1.0            # Comprehensive NSE derivatives data
+nsedt>=1.0             # Alternative NSE data API
