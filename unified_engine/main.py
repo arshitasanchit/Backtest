@@ -15,6 +15,7 @@ Usage:
     python main.py chain NIFTY                    # Fetch & analyze option chain
     python main.py chain NIFTY --gex              # With GEX analysis
     python main.py quote NIFTY                    # Live quote
+    python main.py orderbook RELIANCE             # Live order book + order-flow investigation
     python main.py scan                           # Whole-market scan
     python main.py vwap NIFTY --strategy vwap_pullback  # VWAP backtest signal
     python main.py costs                          # Cost calculator
@@ -44,6 +45,7 @@ from paper_trading import (
     MarketHours,
 )
 from backtest import OptionsBacktestEngine
+from order_book import OrderBook
 
 
 # --- Logging Setup ---
@@ -148,6 +150,51 @@ def cmd_quote(args):
         print(f"   Last Price: {lp}")
     except Exception as e:
         print(f"\n❌ Error: {e}")
+        sys.exit(1)
+
+
+def cmd_orderbook(args):
+    """Fetch live order book (market depth) and investigate order flow."""
+    setup_logging(args.log_level)
+    print(f"\n📖 Fetching order book for {args.symbol}...")
+
+    try:
+        source = DataSourceFactory.create(args.source)
+        print(f"   Using data source: {source.name}")
+
+        quote = source.get_order_book(args.symbol)
+        book = OrderBook.from_nse_quote(args.symbol, quote)
+        s = book.summary()
+
+        print(f"\n   Last Price:     {s['last_price']:,.2f}")
+        print(f"   Best Bid/Ask:   {s['best_bid']} / {s['best_ask']}")
+        print(f"   Spread:         {s['spread']} ({s['spread_pct']}%)")
+        print(f"\n   Order Flow:")
+        print(f"      Bid Qty:      {s['bid_quantity']:,}")
+        print(f"      Ask Qty:      {s['ask_quantity']:,}")
+        print(f"      Imbalance:    {s['imbalance_pct']}% (50 = balanced)")
+        print(f"      Signal:       {s['signal']}")
+        print(f"      Depth VWAP:   {s['depth_weighted_price']:,.2f}")
+
+        sr = s["support_resistance"]
+        print(f"\n   🏗️  Order Book Levels:")
+        print("      Support (top bid concentrations):")
+        for lvl in sr["support"]:
+            print(f"         {lvl['price']:,.2f}  (qty: {lvl['quantity']:,})")
+        print("      Resistance (top ask concentrations):")
+        for lvl in sr["resistance"]:
+            print(f"         {lvl['price']:,.2f}  (qty: {lvl['quantity']:,})")
+
+        if s["large_orders"]:
+            print("\n   🐋 Large Orders Detected:")
+            for lo in s["large_orders"]:
+                print(f"      {lo['side'].upper()} @ {lo['price']:,.2f}  qty={lo['quantity']:,} ({lo['ratio_to_avg']}x avg)")
+
+    except NotImplementedError as e:
+        print(f"\n   ⚠️  {e}")
+        print("   Tip: order book data is available via the NseIndiaApi source.")
+    except Exception as e:
+        print(f"\n   ❌ Error: {e}")
         sys.exit(1)
 
 
@@ -537,6 +584,9 @@ def main():
     p_quote = subparsers.add_parser('quote', help="Fetch live quote")
     p_quote.add_argument('symbol', help="Symbol")
 
+    p_ob = subparsers.add_parser('orderbook', help="Fetch & investigate live order book (market depth)")
+    p_ob.add_argument('symbol', help="Symbol (e.g. RELIANCE, SBIN, TATAMOTORS)")
+
     subparsers.add_parser('scan', help="Whole-market scan")
 
     p_vwap = subparsers.add_parser('vwap', help="VWAP strategy analysis")
@@ -607,6 +657,8 @@ def main():
         cmd_chain(args)
     elif args.command == 'quote':
         cmd_quote(args)
+    elif args.command == 'orderbook':
+        cmd_orderbook(args)
     elif args.command == 'scan':
         cmd_scan(args)
     elif args.command == 'vwap':

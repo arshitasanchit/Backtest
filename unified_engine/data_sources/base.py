@@ -64,3 +64,10 @@ class DataSource(ABC):
     def get_quote(self, symbol: str) -> dict:
         """Fetch live quote for a symbol."""
         pass
+
+    def get_order_book(self, symbol: str) -> dict:
+        """Fetch live 5-level order book (market depth) for a symbol.
+
+        Sources that do not expose market depth raise NotImplementedError.
+        """
+        raise NotImplementedError(f"{self.name} does not provide order book data")
