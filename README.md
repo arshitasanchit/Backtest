@@ -21,4 +21,4 @@ The example files are intentionally not included because real market data must b
 
 ## Status
 
-The `unified_engine` CLI now exposes only the NIFTY Max Pain Call Writing strategy; older strategy commands have been removed. The root `backtest_prep` package remains a generic CSV/metrics harness. No strict real-data backtest or verified win rate is claimed. Genuine intraday full-chain OI data, official contract metadata, and out-of-sample validation are still required.
+The `unified_engine` CLI now exposes only the Max Pain Call Writing strategy, generalized across supplied Indian underlying universes with the same monthly-option rules. Older strategy commands have been removed. The root `backtest_prep` package remains a generic CSV/metrics harness. No strict real-data backtest or verified win rate is claimed. Genuine intraday full-chain OI data, official contract metadata, and out-of-sample validation are still required.

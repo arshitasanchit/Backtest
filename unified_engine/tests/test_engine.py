@@ -1,15 +1,17 @@
 import unittest
 from datetime import date
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
 from indian_costs import IndianCostModel, ProductType, Segment
 from max_pain_call_writing import (
-    ENTRY_TIME,
     NoOpportunity,
     OfficialMetadata,
     backtest,
+    best_daily_by_symbol,
     best_daily_opportunities,
     calculate_max_pain,
     evaluate_snapshot,
@@ -27,16 +29,29 @@ class TestMaxPainCallWriting(unittest.TestCase):
             lot_size=65,
             listed_strikes=self.strikes,
             contract_type="monthly",
+            symbol="NIFTY",
+            segment="INDEX_OPTIONS",
         )
 
-    def make_frame(self, timestamp="2026-04-16T15:00:00+05:30", spot=24000, future=None, bid=10):
+    def make_frame(
+        self,
+        timestamp="2026-04-16T15:00:00+05:30",
+        spot=24000,
+        future=None,
+        bid=10,
+        symbol="NIFTY",
+        segment="INDEX_OPTIONS",
+        lot_size=65,
+    ):
         rows = []
         for strike in self.strikes:
             rows.append(
                 {
                     "timestamp": timestamp,
                     "expiry": str(self.expiry),
-                    "lot_size": 65,
+                    "symbol": symbol,
+                    "segment": segment,
+                    "lot_size": lot_size,
                     "strike": strike,
                     "spot": spot,
                     "future": future if future is not None else np.nan,
@@ -52,6 +67,33 @@ class TestMaxPainCallWriting(unittest.TestCase):
             )
         return pd.DataFrame(rows)
 
+    def make_exit(self, timestamp, ask=0.05, symbol="NIFTY", segment="INDEX_OPTIONS"):
+        return pd.DataFrame(
+            [
+                {
+                    "timestamp": timestamp,
+                    "expiry": str(self.expiry),
+                    "symbol": symbol,
+                    "segment": segment,
+                    "lot_size": 65,
+                    "strike": 25850,
+                    "ce_oi": 0,
+                    "pe_oi": 0,
+                    "ce_ask": ask,
+                }
+            ]
+        )
+
+    def stock_metadata(self):
+        return OfficialMetadata(
+            expiry=self.expiry,
+            lot_size=65,
+            listed_strikes=self.strikes,
+            contract_type="monthly",
+            symbol="RELIANCE",
+            segment="STOCK_OPTIONS",
+        )
+
     def test_only_this_strategy_is_registered(self):
         self.assertEqual(list_strategies(), ["max_pain_call_writing"])
 
@@ -59,6 +101,8 @@ class TestMaxPainCallWriting(unittest.TestCase):
         opportunity = evaluate_snapshot(self.make_frame(), self.metadata)
         self.assertEqual(opportunity.entry_time.hour, 15)
         self.assertEqual(opportunity.entry_time.minute, 0)
+        self.assertEqual(opportunity.symbol, "NIFTY")
+        self.assertEqual(opportunity.segment, "INDEX_OPTIONS")
         self.assertEqual(opportunity.atm_reference, "spot_fallback")
         self.assertEqual(opportunity.atm_strike, 24000)
         self.assertEqual(opportunity.window_start, 23400)
@@ -86,17 +130,25 @@ class TestMaxPainCallWriting(unittest.TestCase):
             OfficialMetadata(expiry=self.expiry, lot_size=65, listed_strikes=self.strikes, contract_type="weekly")
         with self.assertRaises(ValueError):
             OfficialMetadata(expiry=self.expiry, lot_size=0, listed_strikes=self.strikes)
-
-    def test_non_nifty_symbol_is_rejected(self):
         with self.assertRaises(ValueError):
-            OfficialMetadata(expiry=self.expiry, lot_size=65, listed_strikes=self.strikes, symbol="BANKNIFTY")
-        frame = self.make_frame()
-        frame["symbol"] = "BANKNIFTY"
+            OfficialMetadata(expiry=self.expiry, lot_size=65, listed_strikes=self.strikes, segment="EQUITY")
+        with self.assertRaises(ValueError):
+            OfficialMetadata(expiry=self.expiry, lot_size=65, listed_strikes=self.strikes, symbol="")
+
+    def test_indian_universe_symbols_and_segments_are_supported(self):
+        stock_metadata = self.stock_metadata()
+        opportunity = evaluate_snapshot(
+            self.make_frame(symbol="RELIANCE", segment="STOCK_OPTIONS"),
+            stock_metadata,
+        )
+        self.assertEqual(opportunity.symbol, "RELIANCE")
+        self.assertEqual(opportunity.segment, "STOCK_OPTIONS")
         with self.assertRaises(NoOpportunity):
-            evaluate_snapshot(frame, self.metadata)
+            evaluate_snapshot(self.make_frame(symbol="RELIANCE", segment="STOCK_OPTIONS"), self.metadata)
 
     def test_missing_listed_row_or_oi_is_not_treated_as_zero(self):
-        frame = self.make_frame().drop(self.make_frame().index[0])
+        frame = self.make_frame()
+        frame = frame.drop(frame.index[0])
         with self.assertRaises(NoOpportunity):
             evaluate_snapshot(frame, self.metadata)
         frame = self.make_frame()
@@ -127,26 +179,21 @@ class TestMaxPainCallWriting(unittest.TestCase):
 
     def test_exit_must_be_strictly_after_1515_and_quote_must_exist(self):
         entry_frame = self.make_frame()
-        at_cutoff = pd.DataFrame(
-            [
-                {
-                    "timestamp": "2026-04-28T15:15:00+05:30",
-                    "expiry": str(self.expiry),
-                    "lot_size": 65,
-                    "strike": 25850,
-                    "ce_oi": 0,
-                    "pe_oi": 0,
-                    "ce_ask": 0.05,
-                }
-            ]
+        result = backtest(
+            [entry_frame],
+            [self.make_exit("2026-04-28T15:15:00+05:30")],
+            self.metadata,
+            daily_only=False,
         )
-        result = backtest([entry_frame], [at_cutoff], self.metadata, daily_only=False)
         self.assertEqual(len(result.trades), 0)
         self.assertEqual(len(result.unclosed), 1)
 
-        after_cutoff = at_cutoff.copy()
-        after_cutoff["timestamp"] = "2026-04-28T15:16:00+05:30"
-        result = backtest([entry_frame], [after_cutoff], self.metadata, daily_only=False)
+        result = backtest(
+            [entry_frame],
+            [self.make_exit("2026-04-28T15:16:00+05:30")],
+            self.metadata,
+            daily_only=False,
+        )
         self.assertEqual(len(result.trades), 1)
         self.assertEqual(len(result.unclosed), 0)
         trade = result.trades[0]
@@ -156,14 +203,88 @@ class TestMaxPainCallWriting(unittest.TestCase):
         self.assertEqual(result.summary()["total_trades"], 1)
 
     def test_daily_scan_ranks_best_credit_and_deduplicates_day(self):
-        first = self.make_frame(bid=10)
-        second = self.make_frame(bid=12)
-        result = scan_snapshots([first, second], self.metadata)
+        result = scan_snapshots([self.make_frame(bid=10), self.make_frame(bid=12)], self.metadata)
         self.assertEqual(len(result.opportunities), 2)
         self.assertGreater(result.opportunities[0].net_entry_credit, result.opportunities[1].net_entry_credit)
         daily = best_daily_opportunities(result.opportunities)
         self.assertEqual(len(daily), 1)
         self.assertEqual(daily[0].entry_price, 12)
+        self.assertEqual(len(best_daily_by_symbol(result.opportunities)), 1)
+
+    def test_same_expiry_different_symbols_do_not_collide(self):
+        stock_metadata = self.stock_metadata()
+        nifty_frame = self.make_frame(bid=10)
+        stock_frame = self.make_frame(bid=12, symbol="RELIANCE", segment="STOCK_OPTIONS")
+        result = scan_snapshots([nifty_frame, stock_frame], [self.metadata, stock_metadata])
+        self.assertEqual(len(result.opportunities), 2)
+        self.assertEqual({item.symbol for item in result.opportunities}, {"NIFTY", "RELIANCE"})
+        self.assertEqual(len(best_daily_opportunities(result.opportunities)), 1)
+        self.assertEqual(len(best_daily_by_symbol(result.opportunities)), 2)
+
+        exits = [
+            self.make_exit("2026-04-28T15:16:00+05:30", ask=0.05, symbol="NIFTY"),
+            self.make_exit(
+                "2026-04-28T15:16:00+05:30",
+                ask=0.10,
+                symbol="RELIANCE",
+                segment="STOCK_OPTIONS",
+            ),
+        ]
+        backtest_result = backtest(
+            [nifty_frame, stock_frame],
+            exits,
+            [self.metadata, stock_metadata],
+            daily_only=False,
+        )
+        self.assertEqual(len(backtest_result.trades), 2)
+        exit_by_symbol = {trade.opportunity.symbol: trade.exit_price for trade in backtest_result.trades}
+        self.assertEqual(exit_by_symbol, {"NIFTY": 0.05, "RELIANCE": 0.10})
+
+
+class TestUniverseCli(unittest.TestCase):
+    def test_live_universe_iterates_every_metadata_row(self):
+        import main as cli
+
+        class FakeChain:
+            def __init__(self, symbol, expiry):
+                self.symbol = symbol
+                self.expiry_date = expiry
+                self.timestamp = "2026-04-16T15:00:00+05:30"
+                self.underlying_price = 24000
+                self.strikes = [{"strike": 24000}]
+
+            def to_dataframe(self):
+                return pd.DataFrame([{"strike": 24000, "ce_oi": 1, "pe_oi": 1}])
+
+        class FakeSource:
+            def __init__(self):
+                self.calls = []
+
+            def get_option_chain(self, symbol, expiry_date=None):
+                self.calls.append((symbol, expiry_date))
+                return FakeChain(symbol, expiry_date)
+
+        metadata = {
+            ("NIFTY", date(2026, 4, 28)): OfficialMetadata(
+                expiry=date(2026, 4, 28), lot_size=65, listed_strikes=(24000,), symbol="NIFTY"
+            ),
+            ("RELIANCE", date(2026, 4, 28)): OfficialMetadata(
+                expiry=date(2026, 4, 28),
+                lot_size=250,
+                listed_strikes=(24000,),
+                symbol="RELIANCE",
+                segment="STOCK_OPTIONS",
+            ),
+        }
+        source = FakeSource()
+        with patch.object(cli.DataSourceFactory, "create", return_value=source):
+            frames, rejected = cli._live_universe_frames(
+                SimpleNamespace(source="fake", symbol=None), metadata
+            )
+        self.assertEqual(len(frames), 2)
+        self.assertEqual(rejected, [])
+        self.assertEqual({frame["symbol"].iloc[0] for frame in frames}, {"NIFTY", "RELIANCE"})
+        self.assertEqual({call[0] for call in source.calls}, {"NIFTY", "RELIANCE"})
 
 
 class TestRetainedInfrastructure(unittest.TestCase):

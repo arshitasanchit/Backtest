@@ -15,6 +15,7 @@ IST_TIMEZONE = "Asia/Kolkata"
 ENTRY_TIME = time(15, 0, 0)
 EXIT_TIME = time(15, 15, 0)
 STRATEGY_NAME = "max_pain_call_writing"
+ContractKey = tuple[str, date]
 
 
 @dataclass(frozen=True)
@@ -24,15 +25,23 @@ class OfficialMetadata:
     listed_strikes: tuple[float, ...]
     contract_type: str = "monthly"
     symbol: str = "NIFTY"
+    segment: str = "INDEX_OPTIONS"
 
     def __post_init__(self):
-        expiry = pd.Timestamp(self.expiry).date()
+        expiry_timestamp = pd.Timestamp(self.expiry)
+        if pd.isna(expiry_timestamp):
+            raise ValueError("official expiry is required")
+        expiry = expiry_timestamp.date()
         strikes = tuple(sorted({float(value) for value in self.listed_strikes}))
-        symbol = str(self.symbol).upper()
-        if symbol != "NIFTY":
-            raise ValueError("only NIFTY contracts are allowed")
-        if self.contract_type != "monthly":
+        symbol = str(self.symbol).strip().upper()
+        contract_type = str(self.contract_type).strip().lower()
+        segment = str(self.segment).strip().upper()
+        if not symbol:
+            raise ValueError("underlying symbol is required")
+        if contract_type != "monthly":
             raise ValueError("only official monthly contracts are allowed")
+        if segment not in {Segment.INDEX_OPTIONS.name, Segment.STOCK_OPTIONS.name}:
+            raise ValueError("segment must be INDEX_OPTIONS or STOCK_OPTIONS")
         if int(self.lot_size) != self.lot_size or self.lot_size <= 0:
             raise ValueError("official lot size must be a positive whole number")
         if not strikes or any(value <= 0 for value in strikes):
@@ -41,6 +50,8 @@ class OfficialMetadata:
         object.__setattr__(self, "listed_strikes", strikes)
         object.__setattr__(self, "lot_size", int(self.lot_size))
         object.__setattr__(self, "symbol", symbol)
+        object.__setattr__(self, "contract_type", contract_type)
+        object.__setattr__(self, "segment", segment)
 
     @classmethod
     def from_row(cls, row: Mapping) -> "OfficialMetadata":
@@ -54,7 +65,8 @@ class OfficialMetadata:
             lot_size=int(row["lot_size"]),
             listed_strikes=tuple(float(value) for value in values),
             contract_type=str(row["contract_type"]).strip().lower(),
-            symbol=str(row.get("symbol", "NIFTY")).strip().upper(),
+            symbol=str(row["symbol"]).strip().upper(),
+            segment=str(row["segment"]).strip().upper(),
         )
 
 
@@ -72,6 +84,7 @@ class PainResult:
 @dataclass(frozen=True)
 class Opportunity:
     symbol: str
+    segment: str
     expiry: date
     entry_time: datetime
     lot_size: int
@@ -128,8 +141,13 @@ class BacktestResult:
         total_charges = sum(trade.charges for trade in self.trades)
         total_pnl = sum(pnl)
         final_capital = self.initial_capital + total_pnl
+        symbols = sorted(
+            {trade.opportunity.symbol for trade in self.trades}
+            | {opportunity.symbol for opportunity in self.unclosed}
+        )
         return {
             "strategy": STRATEGY_NAME,
+            "symbols": symbols,
             "total_trades": len(self.trades),
             "winning_trades": len(winners),
             "losing_trades": len(losers),
@@ -158,6 +176,16 @@ def _ist_timestamp(value) -> datetime:
     return timestamp.to_pydatetime()
 
 
+def _date_value(value) -> Optional[date]:
+    try:
+        timestamp = pd.Timestamp(value)
+        if pd.isna(timestamp):
+            return None
+        return timestamp.date()
+    except (TypeError, ValueError):
+        return None
+
+
 def _rename_alias(frame: pd.DataFrame, canonical: str, aliases: Iterable[str]) -> pd.DataFrame:
     if canonical in frame.columns:
         return frame
@@ -172,15 +200,10 @@ def _pivot_long_frame(frame: pd.DataFrame) -> pd.DataFrame:
     if not required.issubset(frame.columns):
         raise ValueError(f"long chain requires columns: {sorted(required)}")
     rows = []
-    group_columns = ["timestamp", "expiry", "strike"]
-    for keys, group in frame.groupby(group_columns, dropna=False):
+    for keys, group in frame.groupby(["timestamp", "expiry", "strike"], dropna=False):
         timestamp, expiry, strike = keys
-        row = {
-            "timestamp": timestamp,
-            "expiry": expiry,
-            "strike": strike,
-        }
-        for column in ("symbol", "spot", "future", "lot_size"):
+        row = {"timestamp": timestamp, "expiry": expiry, "strike": strike}
+        for column in ("symbol", "segment", "spot", "future", "lot_size"):
             if column in group.columns:
                 values = group[column].dropna().unique()
                 if len(values) > 1:
@@ -284,39 +307,39 @@ def calculate_max_pain(
 
 def _validate_snapshot(frame: pd.DataFrame, metadata: OfficialMetadata) -> tuple[pd.DataFrame, datetime]:
     df = normalize_chain(frame)
-    if "timestamp" not in df.columns or "expiry" not in df.columns:
-        raise ValueError("snapshot requires timestamp and expiry")
-    if df["timestamp"].nunique() != 1 or df["expiry"].nunique() != 1:
-        raise ValueError("entry snapshot must contain one timestamp and one expiry")
+    if not {"timestamp", "expiry", "symbol"}.issubset(df.columns):
+        raise ValueError("snapshot requires timestamp, expiry and symbol")
+    if df["timestamp"].nunique() != 1 or df["expiry"].nunique() != 1 or df["symbol"].nunique() != 1:
+        raise ValueError("entry snapshot must contain one timestamp, expiry and symbol")
     timestamp = _ist_timestamp(df["timestamp"].iloc[0])
-    expiry = pd.Timestamp(df["expiry"].iloc[0]).date()
-    if expiry != metadata.expiry:
-        raise ValueError("snapshot expiry does not match official metadata")
-    if "symbol" in df.columns and set(df["symbol"].dropna().astype(str).str.upper()) != {metadata.symbol}:
-        raise NoOpportunity("snapshot symbol is not NIFTY")
+    expiry = _date_value(df["expiry"].iloc[0])
+    symbol = str(df["symbol"].iloc[0]).strip().upper()
+    if expiry != metadata.expiry or symbol != metadata.symbol:
+        raise NoOpportunity("snapshot symbol/expiry does not match official metadata")
+    if "segment" in df.columns and df["segment"].notna().any():
+        segments = set(df["segment"].dropna().astype(str).str.upper())
+        if segments != {metadata.segment}:
+            raise NoOpportunity("snapshot segment does not match official metadata")
     if timestamp.time() != ENTRY_TIME or timestamp.microsecond:
         raise NoOpportunity("entry must be exactly 15:00:00 IST")
     days_to_expiry = (expiry - timestamp.date()).days
     if not 3 <= days_to_expiry <= 15:
         raise NoOpportunity("entry must be 3–15 calendar days before monthly expiry")
-    listed = set(metadata.listed_strikes)
-    actual = {float(value) for value in df["strike"].unique()}
-    if actual != listed:
+    if {float(value) for value in df["strike"].unique()} != set(metadata.listed_strikes):
         raise NoOpportunity("snapshot does not match the official listed chain")
     if df["strike"].duplicated().any():
         raise NoOpportunity("duplicate strike rows")
-    if "lot_size" in df.columns and df["lot_size"].notna().any():
-        values = set(df["lot_size"].dropna().astype(int))
-        if values != {metadata.lot_size}:
+    if df["lot_size"].notna().any():
+        if set(df["lot_size"].dropna().astype(int)) != {metadata.lot_size}:
             raise NoOpportunity("snapshot lot size does not match official metadata")
     return df, timestamp
 
 
 def _atm_reference(df: pd.DataFrame) -> tuple[str, float]:
-    future_values = df["future"].dropna() if "future" in df.columns else pd.Series(dtype=float)
+    future_values = df["future"].dropna()
     if not future_values.empty and float(future_values.iloc[0]) > 0:
         return "future", float(future_values.iloc[0])
-    spot_values = df["spot"].dropna() if "spot" in df.columns else pd.Series(dtype=float)
+    spot_values = df["spot"].dropna()
     if not spot_values.empty and float(spot_values.iloc[0]) > 0:
         return "spot_fallback", float(spot_values.iloc[0])
     raise NoOpportunity("neither future nor spot ATM reference is available")
@@ -345,13 +368,14 @@ def evaluate_snapshot(
     gross_credit = entry_price * quantity
     cost_model = IndianCostModel(product=ProductType.NRML)
     entry_cost = cost_model.calculate(
-        segment=Segment.INDEX_OPTIONS,
+        segment=Segment[metadata.segment],
         side="sell",
         price=entry_price,
         quantity=quantity,
     ).total
     return Opportunity(
         symbol=metadata.symbol,
+        segment=metadata.segment,
         expiry=metadata.expiry,
         entry_time=timestamp,
         lot_size=quantity,
@@ -371,47 +395,62 @@ def evaluate_snapshot(
     )
 
 
-def _metadata_map(metadata: Mapping[date, OfficialMetadata] | Iterable[OfficialMetadata] | OfficialMetadata) -> dict[date, OfficialMetadata]:
+def _metadata_map(metadata) -> dict[ContractKey, OfficialMetadata]:
     if isinstance(metadata, OfficialMetadata):
-        return {metadata.expiry: metadata}
+        return {(metadata.symbol, metadata.expiry): metadata}
     if isinstance(metadata, Mapping):
-        return metadata
-    return {item.expiry: item for item in metadata}
+        result = {}
+        for key, value in metadata.items():
+            if not isinstance(value, OfficialMetadata):
+                raise TypeError("metadata mapping values must be OfficialMetadata")
+            if isinstance(key, tuple) and len(key) == 2:
+                symbol, expiry = key
+            else:
+                symbol, expiry = value.symbol, value.expiry
+            result[(str(symbol).strip().upper(), _date_value(expiry))] = value
+        return result
+    return {(item.symbol, item.expiry): item for item in metadata}
 
 
-def scan_snapshots(
-    frames: Iterable[pd.DataFrame],
-    metadata: Mapping[date, OfficialMetadata] | Iterable[OfficialMetadata] | OfficialMetadata,
-) -> ScanResult:
+def scan_snapshots(frames: Iterable[pd.DataFrame], metadata) -> ScanResult:
     metadata_map = _metadata_map(metadata)
     result = ScanResult()
     for frame in frames:
         try:
             normalized = normalize_chain(frame)
-            if "expiry" not in normalized.columns or normalized["expiry"].nunique() != 1:
-                raise ValueError("snapshot must have one expiry")
-            expiry = pd.Timestamp(normalized["expiry"].iloc[0]).date()
-            if expiry not in metadata_map:
-                raise ValueError("official monthly metadata is required")
-            result.opportunities.append(evaluate_snapshot(frame, metadata_map[expiry]))
+            if not {"symbol", "expiry"}.issubset(normalized.columns):
+                raise ValueError("snapshot requires symbol and expiry")
+            if normalized["symbol"].nunique() != 1 or normalized["expiry"].nunique() != 1:
+                raise ValueError("snapshot must contain one symbol and one expiry")
+            symbol = str(normalized["symbol"].iloc[0]).strip().upper()
+            expiry = _date_value(normalized["expiry"].iloc[0])
+            key = (symbol, expiry)
+            if key not in metadata_map:
+                raise ValueError(f"official monthly metadata is required for {symbol} {expiry}")
+            result.opportunities.append(evaluate_snapshot(frame, metadata_map[key]))
         except (ValueError, TypeError, KeyError) as error:
             result.rejected.append({"reason": str(error)})
     result.opportunities.sort(
-        key=lambda item: (-item.net_entry_credit, item.expiry, item.sell_strike, item.entry_time)
+        key=lambda item: (-item.net_entry_credit, item.entry_date, item.symbol, item.expiry, item.sell_strike, item.entry_time)
     )
     return result
 
 
-def best_daily_opportunities(opportunities: Iterable[Opportunity]) -> list[Opportunity]:
+def best_daily_opportunities(opportunities: Iterable[Opportunity], per_symbol: bool = False) -> list[Opportunity]:
     def rank(item: Opportunity):
-        return (-item.net_entry_credit, item.entry_date, item.expiry, item.sell_strike, item.entry_time)
+        return (-item.net_entry_credit, item.entry_date, item.symbol, item.expiry, item.sell_strike, item.entry_time)
 
     best = {}
     for opportunity in opportunities:
-        current = best.get(opportunity.entry_date)
+        key = (opportunity.entry_date, opportunity.symbol) if per_symbol else opportunity.entry_date
+        current = best.get(key)
         if current is None or rank(opportunity) < rank(current):
-            best[opportunity.entry_date] = opportunity
+            best[key] = opportunity
     return sorted(best.values(), key=rank)
+
+
+def best_daily_by_symbol(opportunities: Iterable[Opportunity]) -> list[Opportunity]:
+    return best_daily_opportunities(opportunities, per_symbol=True)
 
 
 def _exit_quote(
@@ -423,13 +462,17 @@ def _exit_quote(
     candidates = []
     for frame in frames:
         df = normalize_chain(frame)
-        if "timestamp" not in df.columns or "expiry" not in df.columns:
+        if not {"timestamp", "expiry", "symbol"}.issubset(df.columns):
             continue
-        df = df[df["expiry"].map(lambda value: pd.Timestamp(value).date()) == metadata.expiry]
+        df = df[df["symbol"].astype(str).str.strip().str.upper() == metadata.symbol]
+        df = df[df["expiry"].map(_date_value) == metadata.expiry]
         df = df[df["strike"] == strike]
         if df.empty:
             continue
-        if "lot_size" in df.columns and df["lot_size"].notna().any():
+        if "segment" in df.columns and df["segment"].notna().any():
+            if set(df["segment"].dropna().astype(str).str.upper()) != {metadata.segment}:
+                continue
+        if df["lot_size"].notna().any():
             if set(df["lot_size"].dropna().astype(int)) != {metadata.lot_size}:
                 continue
         for _, row in df.iterrows():
@@ -450,7 +493,7 @@ def _exit_quote(
 def backtest(
     entry_frames: Iterable[pd.DataFrame],
     exit_frames: Iterable[pd.DataFrame],
-    metadata: Mapping[date, OfficialMetadata] | Iterable[OfficialMetadata] | OfficialMetadata,
+    metadata,
     initial_capital: float = 100000.0,
     daily_only: bool = True,
 ) -> BacktestResult:
@@ -462,7 +505,8 @@ def backtest(
     result = BacktestResult(initial_capital=initial_capital)
     cost_model = IndianCostModel(product=ProductType.NRML)
     for opportunity in opportunities:
-        quote = _exit_quote(exit_frames, metadata_map[opportunity.expiry], opportunity.sell_strike, "ce_ask")
+        contract_metadata = metadata_map[(opportunity.symbol, opportunity.expiry)]
+        quote = _exit_quote(exit_frames, contract_metadata, opportunity.sell_strike, "ce_ask")
         if quote is None:
             result.unclosed.append(opportunity)
             continue
@@ -470,13 +514,13 @@ def backtest(
         quantity = opportunity.lot_size
         gross_pnl = (opportunity.entry_price - exit_price) * quantity
         entry_cost = cost_model.calculate(
-            segment=Segment.INDEX_OPTIONS,
+            segment=Segment[opportunity.segment],
             side="sell",
             price=opportunity.entry_price,
             quantity=quantity,
         ).total
         exit_cost = cost_model.calculate(
-            segment=Segment.INDEX_OPTIONS,
+            segment=Segment[opportunity.segment],
             side="buy",
             price=exit_price,
             quantity=quantity,
@@ -496,14 +540,14 @@ def backtest(
     return result
 
 
-def load_metadata_csv(path: str | Path) -> dict[date, OfficialMetadata]:
+def load_metadata_csv(path: str | Path) -> dict[ContractKey, OfficialMetadata]:
     frame = pd.read_csv(path)
-    required = {"expiry", "contract_type", "lot_size", "listed_strikes"}
+    required = {"symbol", "expiry", "contract_type", "lot_size", "listed_strikes", "segment"}
     missing = required - set(frame.columns)
     if missing:
         raise ValueError(f"metadata missing columns: {sorted(missing)}")
     metadata = [OfficialMetadata.from_row(row) for _, row in frame.iterrows()]
-    return {item.expiry: item for item in metadata}
+    return {(item.symbol, item.expiry): item for item in metadata}
 
 
 def load_chain_csv(path: str | Path) -> list[pd.DataFrame]:

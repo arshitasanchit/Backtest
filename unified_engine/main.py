@@ -1,4 +1,4 @@
-"""Focused NIFTY Max Pain Call Writing engine CLI."""
+"""Focused Indian Universe Max Pain Call Writing engine CLI."""
 from __future__ import annotations
 
 import argparse
@@ -16,6 +16,7 @@ from indian_costs import IndianCostModel, ProductType, Segment
 from max_pain_call_writing import (
     OfficialMetadata,
     backtest,
+    best_daily_by_symbol,
     best_daily_opportunities,
     calculate_max_pain,
     list_strategies,
@@ -65,47 +66,104 @@ def cmd_strategies(_args):
         print(f"  {name}")
 
 
-def _live_metadata_and_frame(args):
-    if args.symbol.upper() != "NIFTY":
-        raise ValueError("this strategy accepts NIFTY only")
-    if not args.expiry or not args.contract_type or not args.lot_size:
-        raise ValueError("live scan requires --expiry, --contract-type monthly and --lot-size")
-    source = DataSourceFactory.create(args.source)
-    chain = source.get_option_chain("NIFTY", expiry_date=args.expiry)
+def _chain_strikes(chain) -> tuple[float, ...]:
+    values = []
+    for item in chain.strikes:
+        value = item.get("strike") if isinstance(item, dict) else item
+        values.append(float(value))
+    return tuple(values)
+
+
+def _frame_from_chain(chain, metadata: OfficialMetadata) -> pd.DataFrame:
     frame = chain.to_dataframe()
+    frame["symbol"] = metadata.symbol
+    frame["segment"] = metadata.segment
     frame["timestamp"] = chain.timestamp
     frame["expiry"] = chain.expiry_date
-    frame["lot_size"] = args.lot_size
+    frame["lot_size"] = metadata.lot_size
     frame["spot"] = chain.underlying_price
+    return frame
+
+
+def _live_single_metadata_and_frame(args):
+    required = (args.symbol, args.expiry, args.contract_type, args.lot_size, args.segment)
+    if not all(required):
+        raise ValueError("single live scan requires --symbol, --expiry, --contract-type monthly, --lot-size and --segment")
+    symbol = args.symbol.strip().upper()
+    source = DataSourceFactory.create(args.source)
+    chain = source.get_option_chain(symbol, expiry_date=args.expiry)
     metadata = OfficialMetadata(
         expiry=pd.Timestamp(args.expiry).date(),
         lot_size=args.lot_size,
-        listed_strikes=tuple(chain.strikes),
+        listed_strikes=_chain_strikes(chain),
         contract_type=args.contract_type,
+        symbol=symbol,
+        segment=args.segment,
     )
-    return [frame], metadata
+    return [_frame_from_chain(chain, metadata)], metadata
+
+
+def _live_universe_frames(args, metadata_map):
+    source = DataSourceFactory.create(args.source)
+    frames = []
+    rejected = []
+    selected_symbol = args.symbol.strip().upper() if args.symbol else None
+    for (symbol, expiry), metadata in sorted(metadata_map.items(), key=lambda item: (item[0][0], item[0][1])):
+        if selected_symbol and symbol != selected_symbol:
+            continue
+        try:
+            chain = source.get_option_chain(symbol, expiry_date=expiry.isoformat())
+            frames.append(_frame_from_chain(chain, metadata))
+        except Exception as error:
+            rejected.append({"symbol": symbol, "expiry": expiry.isoformat(), "reason": str(error)})
+    return frames, rejected
+
+
+def _paper_signal(opportunity) -> dict:
+    return {
+        "status": "PAPER_SIGNAL",
+        "action": "SELL_CE",
+        "symbol": opportunity.symbol,
+        "segment": opportunity.segment,
+        "expiry": opportunity.expiry,
+        "strike": opportunity.sell_strike,
+        "quantity": opportunity.lot_size,
+        "entry_price": opportunity.entry_price,
+        "entry_time": opportunity.entry_time,
+        "exit_rule": "official monthly expiry after 15:15 IST; missing quote means no fill",
+        "real_order_placed": False,
+    }
 
 
 def cmd_scan(args):
     setup_logging(args.log_level)
     try:
+        live_rejected = []
         if args.input:
             if not args.metadata:
-                raise ValueError("file scan requires --metadata with official expiry, contract type, lot size and listed strikes")
+                raise ValueError("file scan requires --metadata with official symbol, expiry, contract type, lot size, segment and listed strikes")
             frames = load_chain_csv(args.input)
             metadata = load_metadata_csv(args.metadata)
+        elif args.metadata:
+            metadata = load_metadata_csv(args.metadata)
+            frames, live_rejected = _live_universe_frames(args, metadata)
         else:
-            frames, metadata = _live_metadata_and_frame(args)
+            frames, metadata = _live_single_metadata_and_frame(args)
         result = scan_snapshots(frames, metadata)
+        result.rejected.extend(live_rejected)
         daily = best_daily_opportunities(result.opportunities)
+        daily_by_symbol = best_daily_by_symbol(result.opportunities)
         payload = {
             "strategy": "max_pain_call_writing",
-            "scope": "all eligible NIFTY monthly-option snapshots; no live orders are placed",
+            "scope": "all supplied Indian underlying monthly-option snapshots; no live orders are placed",
             "ranking": "highest net entry credit after entry costs; not an exit-P&L forecast",
             "best_daily": [_opportunity_dict(item) for item in daily],
+            "best_daily_by_symbol": [_opportunity_dict(item) for item in daily_by_symbol],
             "opportunities": [] if args.best_only else [_opportunity_dict(item) for item in result.opportunities],
             "rejected": result.rejected,
         }
+        if args.paper:
+            payload["paper_trades"] = [_paper_signal(item) for item in daily]
         _print_json(payload)
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -239,14 +297,16 @@ def build_parser() -> argparse.ArgumentParser:
     orderbook.add_argument("symbol")
     orderbook.set_defaults(func=cmd_orderbook)
 
-    scan = subparsers.add_parser("scan", parents=[common], help="rank eligible NIFTY monthly entry snapshots")
+    scan = subparsers.add_parser("scan", parents=[common], help="scan eligible Indian underlying monthly entry snapshots")
     scan.add_argument("--input", help="CSV file or directory of entry snapshots")
-    scan.add_argument("--metadata", help="official metadata CSV")
-    scan.add_argument("--symbol", default="NIFTY")
-    scan.add_argument("--expiry", help="official ISO expiry for live scan")
-    scan.add_argument("--contract-type", choices=["monthly"], help="required for live scan")
-    scan.add_argument("--lot-size", type=int, help="official lot size for live scan")
+    scan.add_argument("--metadata", help="official metadata CSV; without --input, every row is scanned live")
+    scan.add_argument("--symbol", help="optional underlying filter for live universe scan")
+    scan.add_argument("--expiry", help="official ISO expiry for single live scan")
+    scan.add_argument("--contract-type", choices=["monthly"], help="required for single live scan")
+    scan.add_argument("--lot-size", type=int, help="official lot size for single live scan")
+    scan.add_argument("--segment", choices=["INDEX_OPTIONS", "STOCK_OPTIONS"], help="required for single live scan")
     scan.add_argument("--best-only", action="store_true")
+    scan.add_argument("--paper", action="store_true", help="emit paper entry signals only; never places orders")
     scan.set_defaults(func=cmd_scan)
 
     backtest_parser = subparsers.add_parser("backtest", help="backtest genuine entry and expiry-day exit snapshots")
