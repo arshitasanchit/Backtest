@@ -1,5 +1,8 @@
+import json
+import tempfile
 import unittest
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -7,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from indian_costs import IndianCostModel, ProductType, Segment
+from unverified_hellomohan import load_hellomohan_frames
 from max_pain_call_writing import (
     NoOpportunity,
     OfficialMetadata,
@@ -239,6 +243,80 @@ class TestMaxPainCallWriting(unittest.TestCase):
         self.assertEqual(len(backtest_result.trades), 2)
         exit_by_symbol = {trade.opportunity.symbol: trade.exit_price for trade in backtest_result.trades}
         self.assertEqual(exit_by_symbol, {"NIFTY": 0.05, "RELIANCE": 0.10})
+
+
+class TestUnverifiedHellomohan(unittest.TestCase):
+    def make_payload(self, pe_oi="1,000"):
+        return {
+            "TESTSTOCK": {
+                "expiryDate": "27JAN2022",
+                "symbol": "TESTSTOCK",
+                "stPrice": {"lastPrice": "2000.00"},
+                "lotSize": 250,
+                "asOn": "14-JAN-2022 16:00:00 Hours IST",
+                "optionChain": [
+                    {
+                        "strikePrice": "24000.00",
+                        "ciOpenInterest": "1,000",
+                        "poOpenInterest": pe_oi,
+                        "ciBidPrice": "10.50",
+                        "ciOfferPrice": "11.00",
+                        "ciLTP": "10.75",
+                        "poBidPrice": "8.00",
+                        "poOfferPrice": "8.50",
+                        "poLTP": "8.20",
+                    },
+                    {
+                        "strikePrice": "24050.00",
+                        "ciOpenInterest": "2,000",
+                        "poOpenInterest": "3,000",
+                        "ciBidPrice": "11.00",
+                        "ciOfferPrice": "11.50",
+                        "ciLTP": "11.25",
+                        "poBidPrice": "9.00",
+                        "poOfferPrice": "9.50",
+                        "poLTP": "9.25",
+                    },
+                ],
+            }
+        }
+
+    def write_payload(self, directory, payload):
+        path = Path(directory) / "chain.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return path
+
+    def test_parser_preserves_unverified_provenance_and_missing_oi(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_payload(directory, self.make_payload(pe_oi="-"))
+            result = load_hellomohan_frames(path, segment="STOCK_OPTIONS")
+        self.assertEqual(len(result.frames), 1)
+        frame = result.frames[0]
+        self.assertEqual(frame.loc[0, "timestamp"], "2022-01-14T16:00:00+05:30")
+        self.assertEqual(frame.loc[0, "expiry"], "2022-01-27")
+        self.assertEqual(frame.loc[0, "symbol"], "TESTSTOCK")
+        self.assertEqual(frame.loc[0, "segment"], "STOCK_OPTIONS")
+        self.assertEqual(frame.loc[0, "lot_size"], 250)
+        self.assertEqual(frame.loc[0, "ce_oi"], 1000)
+        self.assertTrue(np.isnan(frame.loc[0, "pe_oi"]))
+        self.assertEqual(frame.loc[0, "ce_bid"], 10.5)
+        self.assertEqual(frame.loc[0, "ce_ask"], 11.0)
+        self.assertFalse(result.provenance["official_metadata"])
+        self.assertEqual(result.provenance["verification_status"], "unverified")
+
+    def test_strict_strategy_rejects_non_1500_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_payload(directory, self.make_payload())
+            result = load_hellomohan_frames(path, segment="STOCK_OPTIONS")
+        metadata = OfficialMetadata(
+            expiry=date(2022, 1, 27),
+            lot_size=250,
+            listed_strikes=(24000, 24050),
+            symbol="TESTSTOCK",
+            segment="STOCK_OPTIONS",
+        )
+        with self.assertRaises(NoOpportunity):
+            evaluate_snapshot(result.frames[0], metadata)
 
 
 class TestUniverseCli(unittest.TestCase):

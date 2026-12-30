@@ -99,6 +99,16 @@ Generic utilities remain available as `sources`, `chain`, `quote`, `orderbook`, 
 
 No validated real-data win rate is claimed by this code. A full-universe live scan can be quota-heavy; use an authorized data source and appropriate approval/rate limits.
 
+## Unverified research sources
+
+`unverified_hellomohan.py` provides a parser for [hellomohanakrishnan/NseOptionsChainData](https://github.com/hellomohanakrishnan/NseOptionsChainData) as an **unverified research source**.
+
+- The parser requires an explicit `INDEX_OPTIONS` or `STOCK_OPTIONS` segment and does not infer it.
+- It preserves missing OI and quotes as `NaN`; missing values are never converted to zero.
+- It does not create `OfficialMetadata` and does not establish exchange authorization.
+- Current repository snapshots are mostly 16:00 IST and contain incomplete OI. They are rejected by the strict strategy unless every rule, including exact 15:00 entry, complete listed-chain OI, official metadata, and valid exit quotes, is satisfied.
+- This source is not a substitute for the authorized official metadata/intraday data required for a strict backtest or live deployment.
+
 ## Tests
 
 ```bash
