@@ -1,4 +1,5 @@
 import csv
+import gzip
 import io
 import json
 import tempfile
@@ -16,6 +17,7 @@ from indian_costs import IndianCostModel, ProductType, Segment
 from metadata_builder import build_metadata_candidates, write_metadata_candidates
 from unverified_hellomohan import load_hellomohan_frames
 from unverified_senthil_kaggle import load_senthil_kaggle_frames
+from unverified_session_logs import load_session_log_frames
 from max_pain_call_writing import (
     NoOpportunity,
     OfficialMetadata,
@@ -472,6 +474,76 @@ class TestUnverifiedSenthilKaggle(unittest.TestCase):
             evaluate_snapshot(frame, metadata)
         opportunity = evaluate_snapshot(frame.drop(columns=["verification_status"]), metadata)
         self.assertEqual(opportunity.sell_strike, 21000)
+
+
+class TestUnverifiedSessionLogs(unittest.TestCase):
+    def write_gzip(self, directory):
+        path = Path(directory) / "ticks.jsonl.gz"
+        rows = []
+        for timestamp in ("2026-10-22 15:00:02.472", "2026-10-22 15:00:06.214"):
+            rows.append({
+                "timestamp": timestamp,
+                "spot": {"ltp": 22650.1},
+                "future": {
+                    "ltp": 22695.8,
+                    "contract_info": {"expiry": "2026-10-27", "lot_size": 65},
+                },
+                "option_chain": [
+                    {
+                        "strike": 22700.0,
+                        "expiry": "2026-10-27",
+                        "call": {"oi": 0, "bid": 1.0, "ask": 1.2, "ltp": 1.1},
+                        "put": {"oi": 0, "bid": 1.0, "ask": 1.2, "ltp": 1.1},
+                    },
+                    {
+                        "strike": 24000.0,
+                        "expiry": "2026-10-27",
+                        "call": {"oi": 0, "bid": 10.0, "ask": 10.2, "ltp": 10.1},
+                        "put": {"oi": 0, "bid": 1.0, "ask": 1.2, "ltp": 1.1},
+                    },
+                ],
+            })
+        with gzip.open(path, "wt", encoding="utf-8") as handle:
+            for row in rows:
+                handle.write(json.dumps(row) + "\n")
+        return path
+
+    def test_parser_preserves_exact_timestamps_and_unverified_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = load_session_log_frames(self.write_gzip(directory))
+        self.assertEqual(len(result.frames), 1)
+        self.assertEqual(result.rejected, [])
+        frame = result.frames[0]
+        self.assertEqual(len(frame), 4)
+        self.assertEqual(frame["timestamp"].iloc[0], "2026-10-22T15:00:02.472000+05:30")
+        self.assertEqual(frame["expiry"].unique().tolist(), ["2026-10-27"])
+        self.assertEqual(frame["symbol"].unique().tolist(), ["NIFTY"])
+        self.assertEqual(frame["segment"].unique().tolist(), ["INDEX_OPTIONS"])
+        self.assertTrue(frame["lot_size"].eq(65).all())
+        self.assertTrue(frame["spot"].eq(22650.1).all())
+        self.assertTrue(frame["future"].eq(22695.8).all())
+        self.assertEqual(frame["verification_status"].unique().tolist(), ["unverified"])
+        self.assertTrue(frame[["ce_oi", "pe_oi"]].notna().all().all())
+        self.assertTrue(frame.loc[frame["strike"] == 24000, "ce_bid"].eq(10).all())
+        self.assertFalse(result.provenance["official_metadata"])
+        self.assertEqual(result.provenance["verification_status"], "unverified")
+
+    def test_strict_strategy_rejects_unverified_session_log_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = load_session_log_frames(self.write_gzip(directory))
+        frame = result.frames[0].iloc[:2].copy()
+        frame["timestamp"] = "2026-10-22T15:00:00+05:30"
+        metadata = OfficialMetadata(
+            expiry=date(2026, 10, 27),
+            lot_size=65,
+            listed_strikes=(22700, 24000),
+            symbol="NIFTY",
+            segment="INDEX_OPTIONS",
+        )
+        with self.assertRaisesRegex(NoOpportunity, "provenance"):
+            evaluate_snapshot(frame, metadata)
+        opportunity = evaluate_snapshot(frame.drop(columns=["verification_status"]), metadata)
+        self.assertEqual(opportunity.sell_strike, 24000)
 
 
 class TestUniverseCli(unittest.TestCase):
