@@ -21,4 +21,4 @@ The example files are intentionally not included because real market data must b
 
 ## Status
 
-Real backtests for Bhairava, Jade Lizard, and Max Pain Call Writing have not started. Raw data and complete causal rules are required first. Synthetic tests validate harness behavior only.
+The `unified_engine` CLI now exposes only the NIFTY Max Pain Call Writing strategy; older strategy commands have been removed. The root `backtest_prep` package remains a generic CSV/metrics harness. No strict real-data backtest or verified win rate is claimed. Genuine intraday full-chain OI data, official contract metadata, and out-of-sample validation are still required.

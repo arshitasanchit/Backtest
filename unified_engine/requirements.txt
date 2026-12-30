@@ -4,8 +4,7 @@ numpy>=1.24
 scipy>=1.10
 pyyaml>=6.0
 
-# Backtesting & trading (from original Options-Trading-Bot)
-backtrader>=1.9
+# Optional legacy execution dependency; not exposed by the focused CLI
 kiteconnect>=4.0
 
 # NSE data sources (install any/all)

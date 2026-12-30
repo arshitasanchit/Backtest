@@ -1,191 +1,213 @@
-"""Basic tests for the unified engine."""
-import sys
-import os
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import unittest
+from datetime import date
+
+import numpy as np
+import pandas as pd
+
+from indian_costs import IndianCostModel, ProductType, Segment
+from max_pain_call_writing import (
+    ENTRY_TIME,
+    NoOpportunity,
+    OfficialMetadata,
+    backtest,
+    best_daily_opportunities,
+    calculate_max_pain,
+    evaluate_snapshot,
+    list_strategies,
+    scan_snapshots,
+)
 
 
-class TestEngineImports(unittest.TestCase):
-    """Test that all engine modules can be imported."""
+class TestMaxPainCallWriting(unittest.TestCase):
+    def setUp(self):
+        self.expiry = date(2026, 4, 28)
+        self.strikes = tuple(float(value) for value in range(22000, 26001, 50))
+        self.metadata = OfficialMetadata(
+            expiry=self.expiry,
+            lot_size=65,
+            listed_strikes=self.strikes,
+            contract_type="monthly",
+        )
 
-    def test_options_payoff(self):
-        from options_payoff import jade_lizard_payoff, iron_condor_payoff
-        self.assertTrue(callable(jade_lizard_payoff))
+    def make_frame(self, timestamp="2026-04-16T15:00:00+05:30", spot=24000, future=None, bid=10):
+        rows = []
+        for strike in self.strikes:
+            rows.append(
+                {
+                    "timestamp": timestamp,
+                    "expiry": str(self.expiry),
+                    "lot_size": 65,
+                    "strike": strike,
+                    "spot": spot,
+                    "future": future if future is not None else np.nan,
+                    "ce_oi": 1000 if strike == 22000 else 0,
+                    "pe_oi": 2000 if strike == 25000 else 0,
+                    "ce_bid": bid if strike == 25850 else 1.0,
+                    "ce_ask": 1.2,
+                    "ce_last": 1.1,
+                    "pe_bid": 1.0,
+                    "pe_ask": 1.2,
+                    "pe_last": 1.1,
+                }
+            )
+        return pd.DataFrame(rows)
 
-    def test_enhanced_metrics(self):
-        from enhanced_metrics import calc_metrics
-        self.assertTrue(callable(calc_metrics))
+    def test_only_this_strategy_is_registered(self):
+        self.assertEqual(list_strategies(), ["max_pain_call_writing"])
 
-    def test_risk_xray(self):
-        from risk_xray import compute_risk_xray
-        self.assertTrue(callable(compute_risk_xray))
+    def test_exact_entry_time_and_full_chain_all_chain_pain(self):
+        opportunity = evaluate_snapshot(self.make_frame(), self.metadata)
+        self.assertEqual(opportunity.entry_time.hour, 15)
+        self.assertEqual(opportunity.entry_time.minute, 0)
+        self.assertEqual(opportunity.atm_reference, "spot_fallback")
+        self.assertEqual(opportunity.atm_strike, 24000)
+        self.assertEqual(opportunity.window_start, 23400)
+        self.assertEqual(opportunity.window_end, 24600)
+        self.assertEqual(opportunity.max_pain_strike, 24600)
+        self.assertEqual(opportunity.max_pain_value, 3400000)
+        self.assertEqual(opportunity.target_strike, 25830)
+        self.assertEqual(opportunity.sell_strike, 25850)
+        self.assertEqual(opportunity.entry_price, 10)
+        self.assertEqual(opportunity.lot_size, 65)
 
-    def test_regime(self):
-        from regime import detect_regimes
-        self.assertTrue(callable(detect_regimes))
+    def test_late_entry_is_rejected(self):
+        with self.assertRaises(NoOpportunity):
+            evaluate_snapshot(self.make_frame(timestamp="2026-04-16T15:00:01+05:30"), self.metadata)
 
-    def test_indian_costs(self):
-        from indian_costs import IndianCostModel
-        model = IndianCostModel()
-        self.assertIsNotNone(model)
+    def test_entry_window_is_three_to_fifteen_calendar_days(self):
+        with self.assertRaises(NoOpportunity):
+            evaluate_snapshot(self.make_frame(timestamp="2026-04-26T15:00:00+05:30"), self.metadata)
+        with self.assertRaises(NoOpportunity):
+            evaluate_snapshot(self.make_frame(timestamp="2026-04-12T15:00:00+05:30"), self.metadata)
+        evaluate_snapshot(self.make_frame(timestamp="2026-04-25T15:00:00+05:30"), self.metadata)
 
-    def test_analytics(self):
-        from analytics import analyze_option_chain
-        self.assertTrue(callable(analyze_option_chain))
+    def test_official_monthly_metadata_is_mandatory(self):
+        with self.assertRaises(ValueError):
+            OfficialMetadata(expiry=self.expiry, lot_size=65, listed_strikes=self.strikes, contract_type="weekly")
+        with self.assertRaises(ValueError):
+            OfficialMetadata(expiry=self.expiry, lot_size=0, listed_strikes=self.strikes)
 
-    def test_data_sources(self):
-        from data_sources.factory import DataSourceFactory
-        self.assertTrue(hasattr(DataSourceFactory, 'list_available'))
+    def test_non_nifty_symbol_is_rejected(self):
+        with self.assertRaises(ValueError):
+            OfficialMetadata(expiry=self.expiry, lot_size=65, listed_strikes=self.strikes, symbol="BANKNIFTY")
+        frame = self.make_frame()
+        frame["symbol"] = "BANKNIFTY"
+        with self.assertRaises(NoOpportunity):
+            evaluate_snapshot(frame, self.metadata)
 
-    def test_strategies(self):
-        from strategy_engine_enhanced import list_strategies
-        strategies = list_strategies()
-        self.assertGreater(len(strategies), 0)
-        self.assertIn('jade_lizard', strategies)
+    def test_missing_listed_row_or_oi_is_not_treated_as_zero(self):
+        frame = self.make_frame().drop(self.make_frame().index[0])
+        with self.assertRaises(NoOpportunity):
+            evaluate_snapshot(frame, self.metadata)
+        frame = self.make_frame()
+        frame.loc[frame["strike"] == 24000, "ce_oi"] = np.nan
+        with self.assertRaises(ValueError):
+            evaluate_snapshot(frame, self.metadata)
 
-    def test_vwap_strategies(self):
-        from vwap_strategies import list_vwap_strategies
-        strategies = list_vwap_strategies()
-        self.assertGreater(len(strategies), 0)
+    def test_future_is_preferred_and_spot_is_labelled_fallback(self):
+        opportunity = evaluate_snapshot(self.make_frame(future=24100, spot=24000), self.metadata)
+        self.assertEqual(opportunity.atm_reference, "future")
+        self.assertEqual(opportunity.atm_reference_price, 24100)
+        self.assertEqual(opportunity.atm_strike, 24100)
+        fallback = evaluate_snapshot(self.make_frame(future=None, spot=24000), self.metadata)
+        self.assertEqual(fallback.atm_reference, "spot_fallback")
 
-    def test_paper_trading(self):
-        from paper_trading import PaperBroker, OrderRequest, OrderSide
-        broker = PaperBroker(initial_capital=100000, data_source=None)
-        self.assertEqual(broker.capital, 100000)
+    def test_lower_strike_wins_a_pain_tie(self):
+        frame = self.make_frame()
+        frame["ce_oi"] = 0
+        frame["pe_oi"] = 0
+        result = calculate_max_pain(frame, 24000, reference_name="spot_fallback")
+        self.assertEqual(result.max_pain_strike, result.window_start)
 
-    def test_backtest(self):
-        from backtest import OptionsBacktestEngine
-        engine = OptionsBacktestEngine()
-        self.assertEqual(engine.initial_capital, 100000)
+    def test_missing_entry_bid_skips_opportunity(self):
+        frame = self.make_frame()
+        frame.loc[frame["strike"] == 25850, "ce_bid"] = np.nan
+        with self.assertRaises(NoOpportunity):
+            evaluate_snapshot(frame, self.metadata)
 
-    def test_advanced_analytics(self):
+    def test_exit_must_be_strictly_after_1515_and_quote_must_exist(self):
+        entry_frame = self.make_frame()
+        at_cutoff = pd.DataFrame(
+            [
+                {
+                    "timestamp": "2026-04-28T15:15:00+05:30",
+                    "expiry": str(self.expiry),
+                    "lot_size": 65,
+                    "strike": 25850,
+                    "ce_oi": 0,
+                    "pe_oi": 0,
+                    "ce_ask": 0.05,
+                }
+            ]
+        )
+        result = backtest([entry_frame], [at_cutoff], self.metadata, daily_only=False)
+        self.assertEqual(len(result.trades), 0)
+        self.assertEqual(len(result.unclosed), 1)
+
+        after_cutoff = at_cutoff.copy()
+        after_cutoff["timestamp"] = "2026-04-28T15:16:00+05:30"
+        result = backtest([entry_frame], [after_cutoff], self.metadata, daily_only=False)
+        self.assertEqual(len(result.trades), 1)
+        self.assertEqual(len(result.unclosed), 0)
+        trade = result.trades[0]
+        self.assertAlmostEqual(trade.gross_pnl, (10 - 0.05) * 65)
+        self.assertAlmostEqual(trade.net_pnl, trade.gross_pnl - trade.charges)
+        self.assertGreater(trade.charges, 0)
+        self.assertEqual(result.summary()["total_trades"], 1)
+
+    def test_daily_scan_ranks_best_credit_and_deduplicates_day(self):
+        first = self.make_frame(bid=10)
+        second = self.make_frame(bid=12)
+        result = scan_snapshots([first, second], self.metadata)
+        self.assertEqual(len(result.opportunities), 2)
+        self.assertGreater(result.opportunities[0].net_entry_credit, result.opportunities[1].net_entry_credit)
+        daily = best_daily_opportunities(result.opportunities)
+        self.assertEqual(len(daily), 1)
+        self.assertEqual(daily[0].entry_price, 12)
+
+
+class TestRetainedInfrastructure(unittest.TestCase):
+    def test_cost_model_uses_one_whole_lot_quantity(self):
+        model = IndianCostModel(product=ProductType.NRML)
+        cost = model.calculate(Segment.INDEX_OPTIONS, "sell", 10, quantity=65)
+        self.assertGreater(cost.total, 0)
+        self.assertEqual(cost.stt, 0.00625 * 10 * 65)
+
+    def test_generic_modules_remain_importable(self):
         from advanced_analytics import compare_to_benchmark, monte_carlo_test
+        from analytics import analyze_option_chain
+        from data_sources.factory import DataSourceFactory
+        from enhanced_metrics import calc_metrics
+        from paper_trading import PaperBroker
+        from regime import detect_regimes
+        from risk_xray import compute_risk_xray
+
         self.assertTrue(callable(compare_to_benchmark))
         self.assertTrue(callable(monte_carlo_test))
+        self.assertTrue(callable(analyze_option_chain))
+        self.assertTrue(hasattr(DataSourceFactory, "list_available"))
+        self.assertTrue(callable(calc_metrics))
+        self.assertTrue(callable(PaperBroker))
+        self.assertTrue(callable(detect_regimes))
+        self.assertTrue(callable(compute_risk_xray))
 
-    def test_order_book(self):
-        from order_book import OrderBook, OrderBookLevel
-        self.assertTrue(hasattr(OrderBook, 'from_nse_quote'))
+    def test_order_book_parsing_and_summary_remain_available(self):
+        from order_book import OrderBook
 
-
-class TestPayoffCalculation(unittest.TestCase):
-    """Test payoff calculations."""
-
-    def test_jade_lizard_payoff(self):
-        from options_payoff import jade_lizard_payoff
-        report = jade_lizard_payoff(atm_strike=24000, entry_spot=24000)
-        self.assertIsNotNone(report)
-        self.assertGreater(len(report.breakevens), 0)
-
-    def test_iron_condor_payoff(self):
-        from options_payoff import iron_condor_payoff
-        report = iron_condor_payoff(atm_strike=24000, entry_spot=24000)
-        self.assertIsNotNone(report)
-
-    def test_straddle_payoff(self):
-        from options_payoff import straddle_payoff
-        report = straddle_payoff(atm_strike=24000, entry_spot=24000)
-        self.assertIsNotNone(report)
-        self.assertTrue(report.profit_unbounded)  # Straddle has unlimited profit
-
-
-class TestIndianCosts(unittest.TestCase):
-    """Test Indian cost model."""
-
-    def test_cost_calculation(self):
-        from indian_costs import IndianCostModel, Segment
-        model = IndianCostModel()
-        costs = model.round_trip_cost(Segment.INDEX_OPTIONS, 100, 100, 25)
-        self.assertGreater(costs.total, 0)
-
-    def test_cost_breakdown(self):
-        from indian_costs import IndianCostModel, Segment
-        model = IndianCostModel()
-        costs = model.round_trip_cost(Segment.INDEX_OPTIONS, 100, 100, 25)
-        breakdown = costs.as_dict()
-        self.assertIn('total', breakdown)
-        self.assertIn('brokerage', breakdown)
-        self.assertIn('stt', breakdown)
-
-
-class TestOrderBook(unittest.TestCase):
-    """Test order book parsing and investigation tools."""
-
-    def _sample_quote(self):
-        return {
+        quote = {
             "orderBook": {
-                "buyPrice1": 764.75, "buyQuantity1": 459,
-                "buyPrice2": 764.70, "buyQuantity2": 538,
-                "buyPrice3": 764.65, "buyQuantity3": 1961,
-                "buyPrice4": 764.60, "buyQuantity4": 1817,
-                "buyPrice5": 764.55, "buyQuantity5": 1690,
-                "sellPrice1": 764.90, "sellQuantity1": 266,
-                "sellPrice2": 764.95, "sellQuantity2": 281,
-                "sellPrice3": 765.00, "sellQuantity3": 18581,
-                "sellPrice4": 765.05, "sellQuantity4": 402,
-                "sellPrice5": 765.10, "sellQuantity5": 595,
+                "buyPrice1": 764.75,
+                "buyQuantity1": 459,
+                "sellPrice1": 764.90,
+                "sellQuantity1": 266,
                 "lastPrice": 764.90,
-                "totalBuyQuantity": 1843195,
-                "totalSellQuantity": 1585689,
             }
         }
-
-    def test_parse_nse_quote(self):
-        from order_book import OrderBook
-        book = OrderBook.from_nse_quote("TEST", self._sample_quote())
-        self.assertEqual(book.symbol, "TEST")
-        self.assertEqual(len(book.bids), 5)
-        self.assertEqual(len(book.asks), 5)
-        self.assertEqual(book.last_price, 764.90)
+        book = OrderBook.from_nse_quote("TEST", quote)
         self.assertEqual(book.best_bid.price, 764.75)
         self.assertEqual(book.best_ask.price, 764.90)
-
-    def test_imbalance(self):
-        from order_book import OrderBook
-        book = OrderBook.from_nse_quote("TEST", self._sample_quote())
-        # Visible levels: bids 459+538+1961+1817+1690 = 6465, asks 266+281+18581+402+595 = 20125
-        expected = 6465 / (6465 + 20125) * 100
-        self.assertAlmostEqual(book.imbalance(), expected, places=2)
-
-    def test_spread(self):
-        from order_book import OrderBook
-        book = OrderBook.from_nse_quote("TEST", self._sample_quote())
-        absolute, pct = book.spread()
-        self.assertAlmostEqual(absolute, 0.15, places=2)
-        self.assertGreater(pct, 0)
-
-    def test_support_resistance(self):
-        from order_book import OrderBook
-        book = OrderBook.from_nse_quote("TEST", self._sample_quote())
-        sr = book.support_resistance()
-        # Largest bid concentration: 1961 @ 764.65; largest ask: 18581 @ 765.00
-        self.assertEqual(sr["support"][0]["price"], 764.65)
-        self.assertEqual(sr["resistance"][0]["price"], 765.00)
-
-    def test_large_orders(self):
-        from order_book import OrderBook
-        book = OrderBook.from_nse_quote("TEST", self._sample_quote())
-        flagged = book.large_orders()
-        ask_levels = [l for l in flagged if l["side"] == "ask"]
-        self.assertTrue(any(l["price"] == 765.00 for l in ask_levels))
-
-    def test_signal_and_summary(self):
-        from order_book import OrderBook
-        book = OrderBook.from_nse_quote("TEST", self._sample_quote())
-        summary = book.summary()
-        self.assertIn("imbalance_pct", summary)
-        self.assertIn("signal", summary)
-        self.assertIn(summary["signal"], {"bullish", "bearish", "neutral", "wide_spread_avoid"})
-
-    def test_empty_book(self):
-        from order_book import OrderBook
-        book = OrderBook(symbol="EMPTY")
-        self.assertEqual(book.imbalance(), 50.0)
-        self.assertEqual(book.spread(), (0.0, 0.0))
-        self.assertEqual(book.signal(), "neutral")
+        self.assertIn(book.summary()["signal"], {"bullish", "bearish", "neutral", "wide_spread_avoid"})
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

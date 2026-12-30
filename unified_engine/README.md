@@ -1,126 +1,95 @@
-# Unified Options Trading Engine
+# Focused NIFTY Max Pain Call Writing Engine
 
-A consolidated options trading engine for Indian markets (NSE/BSE), integrating
-multiple open-source repositories into a single, unified platform.
+This engine now exposes one strategy only: `max_pain_call_writing`.
+It scans eligible **NIFTY monthly-option snapshots** and backtests genuine entry/exit snapshots. It does not place live orders.
 
-## Features
+## Strategy rules implemented
 
-### 🌐 Multi-Source Data Fetching
-Automatically detects and uses the best available NSE data library:
-- **NseIndiaApi** (recommended) — retry logic, cookie handling, compiled option chain
-- **jugaad-data** — live quotes, historical data, market status
-- **nselib** — comprehensive derivatives data
-- **nsedt** — alternative NSE API
+- NIFTY monthly options only, one official whole lot per entry.
+- Official monthly expiry, contract type, lot size, and listed strikes are mandatory metadata; the engine does not infer them.
+- Entry is accepted only at exactly **15:00:00 IST**, **3–15 calendar days** before the official monthly expiry.
+- ATM reference is the monthly NIFTY future/forward when available, otherwise the snapshot spot is labelled `spot_fallback`.
+- ATM is the nearest listed strike. Candidate max-pain strikes are restricted to **ATM ±12 listed strikes**.
+- Pain uses **all-chain CE/PE OI**:
 
-### 📈 Advanced Analytics
-- Put-Call Ratio (PCR)
-- Max Pain calculation
-- Support/Resistance from OI concentrations
-- Greeks (Delta, Gamma, Theta, Vega, Rho)
-- Implied Volatility & IV skew
-- Gamma Exposure (GEX) approximation
-- OI level analysis
+  ```text
+  Pain(S) = Σ CE OI × max(S − strike, 0) + Σ PE OI × max(strike − S, 0)
+  ```
 
-### 🎯 9+ Options Strategies
-| Strategy | Description |
-|----------|-------------|
-| `straddle` | Long straddle (volatility play) |
-| `iron_condor` | Iron condor (range-bound) |
-| `rsi_momentum` | RSI-based momentum |
-| `bull_call_spread` | Bull call spread (directional) |
-| `bear_put_spread` | Bear put spread (directional) |
-| `covered_call` | Covered call (income) |
-| `max_pain` | Trade toward max pain strike |
-| `pcr_mean_reversion` | PCR-based mean reversion |
-| `oi_breakout` | OI-based breakout |
+- Minimum pain wins; ties choose the lower strike.
+- Sell the first listed CE strike at or above **Max Pain × 1.05** across the whole chain.
+- Put writing and stop-loss are off.
+- Exit is on the official monthly expiry day strictly **after 15:15 IST**. A missing quote means no fill and no forced exit.
+- Entry defaults to the genuine CE bid; exit defaults to the genuine CE ask.
 
-### 💰 Indian Cost Model
-Realistic backtesting with actual Indian trading costs:
-- Brokerage (Rs 20 min or 0.03%)
-- STT (0.025% equity, 0.625% options)
-- NSE transaction charges
-- SEBI charges
-- Stamp duty
-- GST (18%)
-- Slippage
+This is naked short-call selling. Upside loss is open-ended and full option-selling margin is required. The engine does not estimate margin without an official/broker margin value.
 
-### 📝 Trading Modes
-- **Backtest** — historical simulation
-- **Paper** — paper trading via Kite Connect
-- **Live** — live trading via Kite Connect
+## Input data
 
-## Installation
+### Official metadata CSV
 
-```bash
-pip install -r requirements.txt
+Required columns:
+
+```text
+expiry,contract_type,lot_size,listed_strikes
 ```
 
-## Usage
+`contract_type` must be `monthly`. `listed_strikes` is a semicolon-separated list of every officially listed strike for that expiry. Example shape:
+
+```text
+2026-04-28,monthly,65,23650;23700;23750;24000;24050
+```
+
+The list above is only a schema example, not a complete chain. A real scan must supply the complete official list.
+
+### Entry/exit snapshots
+
+A wide CSV/DataFrame should contain one row per listed strike with:
+
+```text
+timestamp,expiry,lot_size,strike,ce_oi,pe_oi,ce_bid,ce_ask,spot,future
+```
+
+`future` may be empty when the spot fallback is used. `ce_last`, `pe_bid`, `pe_ask`, and `pe_last` are optional. Long-format files with `option_type`, `oi`, `bid`, `ask`, and `last` are also accepted.
+
+Missing OI, missing listed strikes, duplicate strikes, or a lot-size mismatch rejects the snapshot. Missing rows are never interpreted as zero OI.
+
+## Commands
 
 ```bash
-# List available data sources
-python main.py sources
+cd unified_engine
 
-# List available strategies
+# Shows only max_pain_call_writing
 python main.py strategies
 
-# Fetch & analyze option chain
-python main.py chain NIFTY
-python main.py chain BANKNIFTY --gex
+# Rank CSV entry snapshots using official metadata
+python main.py scan --input /path/to/entries --metadata /path/to/official_metadata.csv
 
-# Get live quote
-python main.py quote NIFTY
+# Show only the best opportunity per entry date
+python main.py scan --input /path/to/entries --metadata /path/to/official_metadata.csv --best-only
 
-# Calculate trading costs
-python main.py costs --segment INDEX_OPTIONS --price 100 --quantity 25
+# Backtest entries against genuine expiry-day exit snapshots
+python main.py backtest --entries /path/to/entries --exits /path/to/exits --metadata /path/to/official_metadata.csv --capital 100000
 
-# Run backtest
-python main.py backtest --strategy straddle --symbol NIFTY
-
-# Paper trading
-python main.py paper --strategy straddle --symbol NIFTY
-
-# Live trading
-python main.py live --strategy straddle --symbol NIFTY
+# Live chain scan; official metadata must be supplied explicitly
+python main.py scan --source nseindia --expiry 2026-04-28 --contract-type monthly --lot-size 65
 ```
 
-## Architecture
+Generic utilities remain available as `sources`, `chain`, `quote`, `orderbook`, and `costs`. Old VWAP, Jade Lizard, synthetic-backtest, paper-trading, and live-trading commands are not exposed.
 
-```
-unified_engine/
-├── main.py                  # CLI entry point
-├── data_sources/            # Pluggable data fetching
-│   ├── base.py              # DataSource ABC + data models
-│   ├── nselib_source.py     # nselib adapter
-│   ├── nsedt_source.py      # nsedt adapter
-│   ├── nseindia_source.py   # NseIndiaApi adapter
-│   ├── jugaad_source.py     # jugaad-data adapter
-│   └── factory.py           # Auto-detect + fallback
-├── analytics.py             # Greeks, OI, max pain, PCR, IV, GEX
-├── indian_costs.py          # Indian brokerage/tax cost model
-├── strategy_engine_enhanced.py  # 9+ strategies + registry
-├── financial_math.py        # Black-Scholes Greeks
-├── risk_management.py       # Risk management
-├── execution_engine.py      # Kite Connect paper/live trading
-└── visualizations.py        # Backtest reports
+## Ranking and backtest semantics
+
+`best_daily` ranks opportunities by **net entry credit after entry costs**, separately for each entry date. This is a scanner ranking, not a forecast of exit P&L. By default, backtest uses the best opportunity per entry date; `--all-entries` evaluates all valid opportunities.
+
+Backtest reports closed trades, open/unclosed positions, net P&L after the repository cost model, win rate, drawdown, and profit factor. Open positions are not force-closed. No validated real-data win rate is claimed by this code.
+
+## Tests
+
+```bash
+cd unified_engine
+python -m unittest discover -s tests -v
 ```
 
-## Integrated Repositories
+## Risk disclaimer
 
-| Repository | Contribution |
-|------------|-------------|
-| ShabbirHasan1/Options-Trading-Bot | Base engine (strategies, execution, financial math) |
-| BennyThadikaran/NseIndiaApi | Data source + compiled option chain |
-| jugaad-py/jugaad-data | Live quotes, historical data |
-| RuchiTanmay/nselib | Derivatives data |
-| pratik141/nsedt | Alternative NSE API |
-| heysanjeevv/market-lab | Indian cost model, backtest engine patterns |
-| phadmahadev-ops/monetery-terminal | Indian cost model, backtest engine patterns |
-| devag7/Indian-Option-MCP | Analytics concepts (Greeks, OI, max pain, PCR) |
-| MrChartist/india-s-best-option-hub | Strategy ideas, GEX analysis |
-| arshitasanchit/Backtest | Metrics (P&L, win-rate, drawdown, profit factor) |
-
-## Disclaimer
-
-This software is for **educational and research purposes only**. It is **NOT financial advice**.
-Trading in derivatives involves substantial risk. Use at your own risk.
+Educational and research software only; not financial advice. Derivatives trading involves substantial risk. Genuine data, official contract metadata, full margin, and out-of-sample validation are required before any real deployment.
