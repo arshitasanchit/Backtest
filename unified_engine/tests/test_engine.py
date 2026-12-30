@@ -15,6 +15,7 @@ import pandas as pd
 from indian_costs import IndianCostModel, ProductType, Segment
 from metadata_builder import build_metadata_candidates, write_metadata_candidates
 from unverified_hellomohan import load_hellomohan_frames
+from unverified_senthil_kaggle import load_senthil_kaggle_frames
 from max_pain_call_writing import (
     NoOpportunity,
     OfficialMetadata,
@@ -410,8 +411,67 @@ class TestUnverifiedHellomohan(unittest.TestCase):
             symbol="TESTSTOCK",
             segment="STOCK_OPTIONS",
         )
-        with self.assertRaises(NoOpportunity):
-            evaluate_snapshot(result.frames[0], metadata)
+        frame = result.frames[0].drop(columns=["verification_status"])
+        with self.assertRaisesRegex(NoOpportunity, "exactly 15:00:00 IST"):
+            evaluate_snapshot(frame, metadata)
+
+
+class TestUnverifiedSenthilKaggle(unittest.TestCase):
+    def write_csv(self, directory):
+        path = Path(directory) / "NIFTY-30MAY24-21MAY24.csv"
+        rows = []
+        for strike in (20000, 20050, 21000):
+            for option_type in ("CE", "PE"):
+                rows.append({
+                    "datetime": "15:00",
+                    "strike_price": strike,
+                    "right": option_type,
+                    "open": 10,
+                    "high": 10,
+                    "low": 10,
+                    "close": 10,
+                    "open_interest": 0,
+                    "volume": 0,
+                })
+        pd.DataFrame(rows).to_csv(path, index=False)
+        return path
+
+    def test_parser_preserves_unverified_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = load_senthil_kaggle_frames(self.write_csv(directory))
+        self.assertEqual(len(result.frames), 1)
+        self.assertEqual(result.rejected, [])
+        frame = result.frames[0]
+        self.assertEqual(frame["timestamp"].unique().tolist(), ["2024-05-21T15:00:00+05:30"])
+        self.assertEqual(frame["expiry"].unique().tolist(), ["2024-05-30"])
+        self.assertEqual(frame["symbol"].unique().tolist(), ["NIFTY"])
+        self.assertEqual(frame["segment"].unique().tolist(), ["INDEX_OPTIONS"])
+        self.assertEqual(frame["verification_status"].unique().tolist(), ["unverified"])
+        self.assertTrue(frame[["ce_oi", "pe_oi"]].notna().all().all())
+        self.assertTrue(frame["ce_last"].eq(10).all())
+        self.assertTrue(frame["lot_size"].isna().all())
+        self.assertTrue(frame["spot"].isna().all())
+        self.assertFalse(result.provenance["official_metadata"])
+        self.assertEqual(result.provenance["verification_status"], "unverified")
+
+    def test_strict_strategy_rejects_unverified_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = load_senthil_kaggle_frames(self.write_csv(directory))
+        frame = result.frames[0].copy()
+        frame["spot"] = 20000.0
+        frame["lot_size"] = 25
+        frame.loc[frame["strike"] == 21000, "ce_bid"] = 10.0
+        metadata = OfficialMetadata(
+            expiry=date(2024, 5, 30),
+            lot_size=25,
+            listed_strikes=(20000, 20050, 21000),
+            symbol="NIFTY",
+            segment="INDEX_OPTIONS",
+        )
+        with self.assertRaisesRegex(NoOpportunity, "provenance"):
+            evaluate_snapshot(frame, metadata)
+        opportunity = evaluate_snapshot(frame.drop(columns=["verification_status"]), metadata)
+        self.assertEqual(opportunity.sell_strike, 21000)
 
 
 class TestUniverseCli(unittest.TestCase):

@@ -111,6 +111,7 @@ def load_hellomohan_frames(path: str | Path, *, segment: str) -> UnverifiedLoadR
                 "lot_size": int(lot_size),
                 "strike": strike,
                 "spot": spot,
+                "verification_status": VERIFICATION_STATUS,
             }
             row.update(_leg(chain_row, "ci", "ce"))
             row.update(_leg(chain_row, "po", "pe"))

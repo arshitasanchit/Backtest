@@ -323,6 +323,10 @@ def _validate_snapshot(frame: pd.DataFrame, metadata: OfficialMetadata) -> tuple
         segments = set(df["segment"].dropna().astype(str).str.upper())
         if segments != {metadata.segment}:
             raise NoOpportunity("snapshot segment does not match official metadata")
+    if "verification_status" in df.columns and df["verification_status"].notna().any():
+        statuses = set(df["verification_status"].dropna().astype(str).str.strip().str.lower())
+        if statuses != {"official"}:
+            raise NoOpportunity("snapshot provenance is not officially verified")
     if timestamp.time() != ENTRY_TIME or timestamp.microsecond:
         raise NoOpportunity("entry must be exactly 15:00:00 IST")
     days_to_expiry = (expiry - timestamp.date()).days

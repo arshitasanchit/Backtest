@@ -59,7 +59,7 @@ timestamp,expiry,symbol,segment,lot_size,strike,ce_oi,pe_oi,ce_bid,ce_ask,spot,f
 
 `future` may be empty when the spot fallback is used. `ce_last`, `pe_bid`, `pe_ask`, and `pe_last` are optional. Long-format files with `option_type`, `oi`, `bid`, `ask`, and `last` are also accepted.
 
-Files may contain multiple underlyings and multiple snapshots. Input rows are grouped by **symbol + expiry + timestamp** before validation, so one invalid snapshot does not hide valid snapshots in the same file. Metadata and snapshots are matched by **symbol + expiry**, so identical expiry/strike values from different underlyings do not collide. Missing OI, missing listed strikes, duplicate strikes, symbol/segment mismatches, or lot-size mismatches reject the snapshot. Missing rows are never interpreted as zero OI.
+Files may contain multiple underlyings and multiple snapshots. Input rows are grouped by **symbol + expiry + timestamp** before validation, so one invalid snapshot does not hide valid snapshots in the same file. Metadata and snapshots are matched by **symbol + expiry**, so identical expiry/strike values from different underlyings do not collide. Missing OI, missing listed strikes, duplicate strikes, symbol/segment mismatches, or lot-size mismatches reject the snapshot. Missing rows are never interpreted as zero OI. A snapshot carrying `verification_status` other than `official` is rejected.
 
 ## Commands
 
@@ -129,6 +129,13 @@ Output rows have `verification_status=candidate`. The strict metadata loader rej
 - It does not create `OfficialMetadata` and does not establish exchange authorization.
 - Current repository snapshots are mostly 16:00 IST and contain incomplete OI. They are rejected by the strict strategy unless every rule, including exact 15:00 entry, complete listed-chain OI, official metadata, and valid exit quotes, is satisfied.
 - This source is not a substitute for the authorized official metadata/intraday data required for a strict backtest or live deployment.
+
+`unverified_senthil_kaggle.py` provides a parser for [senthilkumarvaithi/historical-nifty-options-2024-all-expiries](https://www.kaggle.com/datasets/senthilkumarvaithi/historical-nifty-options-2024-all-expiries) as another **unverified research source**.
+
+- It reads `NIFTY-{expiry}-{trade-date}.csv` files and emits canonical long/wide chain frames marked `verification_status=unverified`.
+- It does not infer lot size, spot, future, bid, ask, or official metadata. Missing values remain `NaN`; supplied zero OI values are not validated as reported OI.
+- Strict strategy validation rejects these frames because their provenance is not officially verified.
+- A 2024 monthly audit compared 110 entry/exit files with official NSE bhavcopy. No snapshot was both contract-complete and OI-reliable; the two contract-complete May snapshots each contained 27 zero-OI errors. This source therefore does not enable a strict backtest.
 
 ## Tests
 
