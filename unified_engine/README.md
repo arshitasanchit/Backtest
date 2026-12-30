@@ -137,6 +137,14 @@ Output rows have `verification_status=candidate`. The strict metadata loader rej
 - Strict strategy validation rejects these frames because their provenance is not officially verified.
 - A 2024 monthly audit compared 110 entry/exit files with official NSE bhavcopy. No snapshot was both contract-complete and OI-reliable; the two contract-complete May snapshots each contained 27 zero-OI errors. This source therefore does not enable a strict backtest.
 
+`unverified_session_logs.py` provides a parser for [nagarhimanshu37/nifty-session-logs](https://huggingface.co/datasets/nagarhimanshu37/nifty-session-logs) as another **unverified research source**.
+
+- It reads `ticks.jsonl.gz` or `ticks.jsonl` session files and emits canonical chain frames marked `verification_status=unverified`.
+- Timestamps are preserved exactly, including milliseconds; they are never rounded to 15:00. Missing legs and quotes remain `NaN`.
+- Lot size, spot, and future values are read only when present in the session payload; official metadata is not inferred.
+- Strict strategy validation rejects these frames because their provenance is not officially verified and because non-exact 15:00 entries are invalid.
+- Nine eligible October 2026 entry sessions were checked. None contained an exact `15:00:00.000` snapshot; nearest captures ranged from `15:00:00.295` to `15:00:03.245`. This source therefore does not enable a strict backtest.
+
 ## Tests
 
 ```bash
