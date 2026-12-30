@@ -140,10 +140,15 @@ def cmd_scan(args):
     setup_logging(args.log_level)
     try:
         live_rejected = []
-        if args.input:
+        input_paths = args.input or []
+        if isinstance(input_paths, str):
+            input_paths = [input_paths]
+        if input_paths:
             if not args.metadata:
                 raise ValueError("file scan requires --metadata with official symbol, expiry, contract type, lot size, segment and listed strikes")
-            frames = load_chain_csv(args.input)
+            frames = []
+            for input_path in input_paths:
+                frames.extend(load_chain_csv(input_path))
             metadata = load_metadata_csv(args.metadata)
         elif args.metadata:
             metadata = load_metadata_csv(args.metadata)
@@ -316,7 +321,7 @@ def build_parser() -> argparse.ArgumentParser:
     orderbook.set_defaults(func=cmd_orderbook)
 
     scan = subparsers.add_parser("scan", parents=[common], help="scan eligible Indian underlying monthly entry snapshots")
-    scan.add_argument("--input", help="CSV file or directory of entry snapshots")
+    scan.add_argument("--input", action="append", help="CSV file or directory of entry snapshots; repeat for multiple universe folders")
     scan.add_argument("--metadata", help="official metadata CSV; without --input, every row is scanned live")
     scan.add_argument("--symbol", help="optional underlying filter for live universe scan")
     scan.add_argument("--expiry", help="official ISO expiry for single live scan")

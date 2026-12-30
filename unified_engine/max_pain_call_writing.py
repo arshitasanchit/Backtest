@@ -415,24 +415,45 @@ def _metadata_map(metadata) -> dict[ContractKey, OfficialMetadata]:
     return {(item.symbol, item.expiry): item for item in metadata}
 
 
+def _snapshot_groups(frame: pd.DataFrame) -> list[tuple[dict, pd.DataFrame]]:
+    df = _rename_alias(frame.copy(), "expiry", ["expiry_date"])
+    if not {"timestamp", "expiry", "symbol"}.issubset(df.columns):
+        return [({}, df)]
+    groups = []
+    for keys, group in df.groupby(["symbol", "expiry", "timestamp"], dropna=False, sort=False):
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        symbol, expiry, timestamp = keys
+        groups.append(({"symbol": symbol, "expiry": expiry, "timestamp": timestamp}, group))
+    return groups
+
+
 def scan_snapshots(frames: Iterable[pd.DataFrame], metadata) -> ScanResult:
     metadata_map = _metadata_map(metadata)
     result = ScanResult()
     for frame in frames:
         try:
-            normalized = normalize_chain(frame)
-            if not {"symbol", "expiry"}.issubset(normalized.columns):
-                raise ValueError("snapshot requires symbol and expiry")
-            if normalized["symbol"].nunique() != 1 or normalized["expiry"].nunique() != 1:
-                raise ValueError("snapshot must contain one symbol and one expiry")
-            symbol = str(normalized["symbol"].iloc[0]).strip().upper()
-            expiry = _date_value(normalized["expiry"].iloc[0])
-            key = (symbol, expiry)
-            if key not in metadata_map:
-                raise ValueError(f"official monthly metadata is required for {symbol} {expiry}")
-            result.opportunities.append(evaluate_snapshot(frame, metadata_map[key]))
+            groups = _snapshot_groups(frame)
         except (ValueError, TypeError, KeyError) as error:
             result.rejected.append({"reason": str(error)})
+            continue
+        for context, snapshot_frame in groups:
+            try:
+                normalized = normalize_chain(snapshot_frame)
+                if not {"symbol", "expiry"}.issubset(normalized.columns):
+                    raise ValueError("snapshot requires symbol and expiry")
+                if normalized["symbol"].nunique() != 1 or normalized["expiry"].nunique() != 1:
+                    raise ValueError("snapshot must contain one symbol and one expiry")
+                symbol = str(normalized["symbol"].iloc[0]).strip().upper()
+                expiry = _date_value(normalized["expiry"].iloc[0])
+                key = (symbol, expiry)
+                if key not in metadata_map:
+                    raise ValueError(f"official monthly metadata is required for {symbol} {expiry}")
+                result.opportunities.append(evaluate_snapshot(normalized, metadata_map[key]))
+            except (ValueError, TypeError, KeyError) as error:
+                rejection = dict(context)
+                rejection["reason"] = str(error)
+                result.rejected.append(rejection)
     result.opportunities.sort(
         key=lambda item: (-item.net_entry_credit, item.entry_date, item.symbol, item.expiry, item.sell_strike, item.entry_time)
     )
@@ -559,7 +580,10 @@ def load_metadata_csv(path: str | Path) -> dict[ContractKey, OfficialMetadata]:
 
 def load_chain_csv(path: str | Path) -> list[pd.DataFrame]:
     path = Path(path)
-    files = sorted(path.glob("*.csv")) if path.is_dir() else [path]
+    if path.is_dir():
+        files = sorted(file for file in path.rglob("*") if file.is_file() and file.suffix.lower() == ".csv")
+    else:
+        files = [path]
     if not files:
         raise ValueError(f"no CSV files found at {path}")
     return [pd.read_csv(file) for file in files]

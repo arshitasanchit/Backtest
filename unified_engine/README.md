@@ -59,7 +59,7 @@ timestamp,expiry,symbol,segment,lot_size,strike,ce_oi,pe_oi,ce_bid,ce_ask,spot,f
 
 `future` may be empty when the spot fallback is used. `ce_last`, `pe_bid`, `pe_ask`, and `pe_last` are optional. Long-format files with `option_type`, `oi`, `bid`, `ask`, and `last` are also accepted.
 
-Files may contain multiple underlyings. Metadata and snapshots are matched by **symbol + expiry**, so identical expiry/strike values from different underlyings do not collide. Missing OI, missing listed strikes, duplicate strikes, symbol/segment mismatches, or lot-size mismatches reject the snapshot. Missing rows are never interpreted as zero OI.
+Files may contain multiple underlyings and multiple snapshots. Input rows are grouped by **symbol + expiry + timestamp** before validation, so one invalid snapshot does not hide valid snapshots in the same file. Metadata and snapshots are matched by **symbol + expiry**, so identical expiry/strike values from different underlyings do not collide. Missing OI, missing listed strikes, duplicate strikes, symbol/segment mismatches, or lot-size mismatches reject the snapshot. Missing rows are never interpreted as zero OI.
 
 ## Commands
 
@@ -71,6 +71,9 @@ python main.py strategies
 
 # Rank CSV snapshots from multiple Indian underlyings
 python main.py scan --input /path/to/entries --metadata /path/to/official_metadata.csv
+
+# Repeat --input for separate universe folders; nested CSV folders are included
+python main.py scan --input /path/to/index_universe --input /path/to/stock_universe --metadata /path/to/official_metadata.csv
 
 # Scan every contract row in an official metadata file as a live universe scan
 python main.py scan --source nseindia --metadata /path/to/official_monthly_universe.csv

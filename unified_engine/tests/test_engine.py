@@ -24,6 +24,7 @@ from max_pain_call_writing import (
     calculate_max_pain,
     evaluate_snapshot,
     list_strategies,
+    load_chain_csv,
     load_metadata_csv,
     scan_snapshots,
 )
@@ -219,6 +220,24 @@ class TestMaxPainCallWriting(unittest.TestCase):
         self.assertEqual(len(daily), 1)
         self.assertEqual(daily[0].entry_price, 12)
         self.assertEqual(len(best_daily_by_symbol(result.opportunities)), 1)
+
+    def test_combined_file_scans_each_snapshot_and_isolates_rejections(self):
+        valid = self.make_frame()
+        late = self.make_frame(timestamp="2026-04-16T15:00:01+05:30")
+        result = scan_snapshots([pd.concat([valid, late], ignore_index=True)], self.metadata)
+        self.assertEqual(len(result.opportunities), 1)
+        self.assertEqual(len(result.rejected), 1)
+        self.assertIn("entry must be exactly 15:00:00 IST", result.rejected[0]["reason"])
+
+    def test_load_chain_csv_recurses_nested_universe_folders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            nested = root / "stocks" / "monthly"
+            nested.mkdir(parents=True)
+            self.make_frame().to_csv(root / "index.csv", index=False)
+            self.make_frame(symbol="RELIANCE", segment="STOCK_OPTIONS").to_csv(nested / "stock.CSV", index=False)
+            frames = load_chain_csv(root)
+            self.assertEqual(len(frames), 2)
 
     def test_same_expiry_different_symbols_do_not_collide(self):
         stock_metadata = self.stock_metadata()
