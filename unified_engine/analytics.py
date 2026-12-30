@@ -113,40 +113,28 @@ def analyze_option_chain(chain) -> OptionChainAnalytics:
 
 
 def _calculate_max_pain(df: pd.DataFrame) -> float:
-    """Calculate max pain strike.
-
-    Max pain is the strike price at which the greatest number of options
-    expire worthless, causing maximum financial loss for option buyers.
-    """
-    if df.empty or "strike" not in df:
+    """Calculate OI-based max pain across all listed strikes."""
+    required = {"strike", "ce_oi", "pe_oi"}
+    if df.empty or not required.issubset(df.columns) or df[list(required)].isna().any().any():
         return 0.0
 
-    strikes = sorted(df["strike"].unique())
-    if len(strikes) < 3:
-        return float(strikes[len(strikes) // 2]) if strikes else 0.0
-
+    strikes = sorted(float(value) for value in df["strike"].unique())
+    if not strikes:
+        return 0.0
+    strike_values = df["strike"].to_numpy(dtype=float)
+    ce_oi = df["ce_oi"].to_numpy(dtype=float)
+    pe_oi = df["pe_oi"].to_numpy(dtype=float)
     max_pain = strikes[0]
-    min_loss = float("inf")
-
+    min_pain = float("inf")
     for target_strike in strikes:
-        total_loss = 0.0
-        for _, row in df.iterrows():
-            strike = row["strike"]
-            ce_ltp = row.get("ce_last_price", 0)
-            pe_ltp = row.get("pe_last_price", 0)
-
-            # Call loss: if target < strike, calls expire worthless for buyer
-            if target_strike < strike:
-                total_loss += ce_ltp * 1  # loss per unit
-            # Put loss: if target > strike, puts expire worthless for buyer
-            elif target_strike > strike:
-                total_loss += pe_ltp * 1
-
-        if total_loss < min_loss:
-            min_loss = total_loss
-            max_pain = strike
-
-    return float(max_pain)
+        pain = float(
+            (ce_oi * np.maximum(target_strike - strike_values, 0)).sum()
+            + (pe_oi * np.maximum(strike_values - target_strike, 0)).sum()
+        )
+        if pain < min_pain:
+            min_pain = pain
+            max_pain = target_strike
+    return max_pain
 
 
 def calculate_gex_approximation(
