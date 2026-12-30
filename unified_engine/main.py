@@ -13,6 +13,7 @@ import pandas as pd
 
 from data_sources.factory import DataSourceFactory
 from indian_costs import IndianCostModel, ProductType, Segment
+from metadata_builder import build_metadata_candidates, write_metadata_candidates
 from max_pain_call_writing import (
     OfficialMetadata,
     backtest,
@@ -194,6 +195,23 @@ def cmd_backtest(args):
         sys.exit(1)
 
 
+def cmd_metadata(args):
+    try:
+        result = build_metadata_candidates(args.bhavcopy, args.calendar)
+        write_metadata_candidates(result, args.output)
+        _print_json({
+            "output": args.output,
+            "candidates": len(result.rows),
+            "skipped_weekly": result.skipped_weekly,
+            "rejected": result.rejected,
+            "verification_status": "candidate",
+            "note": "candidate rows are rejected by the strict loader until officially verified",
+        })
+    except Exception as error:
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
 def cmd_chain(args):
     setup_logging(args.log_level)
     try:
@@ -308,6 +326,12 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--best-only", action="store_true")
     scan.add_argument("--paper", action="store_true", help="emit paper entry signals only; never places orders")
     scan.set_defaults(func=cmd_scan)
+
+    metadata_parser = subparsers.add_parser("metadata", help="build candidate metadata from NSE bhavcopy and expiry calendars")
+    metadata_parser.add_argument("--bhavcopy", required=True, help="official NSE F&O bhavcopy ZIP")
+    metadata_parser.add_argument("--calendar", action="append", required=True, help="expiry calendar CSV; repeat for history and upcoming files")
+    metadata_parser.add_argument("--output", required=True, help="candidate metadata CSV output path")
+    metadata_parser.set_defaults(func=cmd_metadata)
 
     backtest_parser = subparsers.add_parser("backtest", help="backtest genuine entry and expiry-day exit snapshots")
     backtest_parser.add_argument("--entries", required=True)

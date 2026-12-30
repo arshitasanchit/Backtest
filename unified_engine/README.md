@@ -38,6 +38,7 @@ symbol,expiry,contract_type,lot_size,segment,listed_strikes
 - `contract_type` must be `monthly`.
 - `segment` must be `INDEX_OPTIONS` or `STOCK_OPTIONS` and is used for the repository cost model.
 - `listed_strikes` is a semicolon-separated list of every officially listed strike for that contract.
+- Optional `verification_status` must be `official` when present; `candidate` and other unverified statuses are rejected by the strict loader.
 
 Example shape (not a complete universe or complete chain):
 
@@ -82,6 +83,9 @@ python main.py scan --input /path/to/entries --metadata /path/to/official_metada
 
 # Backtest genuine entries against expiry-day exit snapshots
 python main.py backtest --entries /path/to/entries --exits /path/to/exits --metadata /path/to/official_metadata.csv --capital 100000
+
+# Build candidate metadata from an official bhavcopy and expiry calendars
+python main.py metadata --bhavcopy /path/to/bhavcopy.zip --calendar /path/to/expiry_history.csv --calendar /path/to/expiry_upcoming.csv --output /path/to/candidate_metadata.csv
 ```
 
 A single live contract can also be scanned with explicit official `--symbol`, `--expiry`, `--contract-type monthly`, `--lot-size`, and `--segment` arguments. For strict listed-chain validation across a universe, use the metadata CSV workflow above.
@@ -98,6 +102,20 @@ Generic utilities remain available as `sources`, `chain`, `quote`, `orderbook`, 
 - Backtest uses the best opportunity per entry date by default; `--all-entries` evaluates all valid opportunities. Open positions are not force-closed.
 
 No validated real-data win rate is claimed by this code. A full-universe live scan can be quota-heavy; use an authorized data source and appropriate approval/rate limits.
+
+## Candidate metadata builder
+
+```bash
+python main.py metadata \
+  --bhavcopy /path/to/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip \
+  --calendar /path/to/expiry_history.csv \
+  --calendar /path/to/expiry_upcoming.csv \
+  --output /path/to/candidate_metadata.csv
+```
+
+The builder uses the official bhavcopy for symbol, expiry, strike, segment, and `NewBrdLotQty`, and uses an expiry calendar only to classify monthly versus weekly contracts. It rejects missing classifications, computed-only dates, inconsistent lot sizes, and chains that are not complete two-sided CE/PE.
+
+Output rows have `verification_status=candidate`. The strict metadata loader rejects candidate rows until the metadata is officially verified; the builder does not create official proof. A calendar such as [tietiy/nse-fno-expiry-calendar](https://github.com/tietiy/nse-fno-expiry-calendar) is a third-party cross-check, not an NSE authority.
 
 ## Unverified research sources
 

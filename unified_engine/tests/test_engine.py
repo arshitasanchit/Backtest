@@ -1,6 +1,9 @@
+import csv
+import io
 import json
 import tempfile
 import unittest
+import zipfile
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from indian_costs import IndianCostModel, ProductType, Segment
+from metadata_builder import build_metadata_candidates, write_metadata_candidates
 from unverified_hellomohan import load_hellomohan_frames
 from max_pain_call_writing import (
     NoOpportunity,
@@ -20,6 +24,7 @@ from max_pain_call_writing import (
     calculate_max_pain,
     evaluate_snapshot,
     list_strategies,
+    load_metadata_csv,
     scan_snapshots,
 )
 
@@ -243,6 +248,77 @@ class TestMaxPainCallWriting(unittest.TestCase):
         self.assertEqual(len(backtest_result.trades), 2)
         exit_by_symbol = {trade.opportunity.symbol: trade.exit_price for trade in backtest_result.trades}
         self.assertEqual(exit_by_symbol, {"NIFTY": 0.05, "RELIANCE": 0.10})
+
+
+class TestMetadataBuilder(unittest.TestCase):
+    def write_calendar(self, path, rows):
+        pd.DataFrame(rows).to_csv(path, index=False)
+
+    def write_bhavcopy(self, path, rows):
+        fields = ["FinInstrmTp", "TckrSymb", "XpryDt", "OptnTp", "StrkPric", "NewBrdLotQty"]
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("bhavcopy.csv", buffer.getvalue())
+
+    def contract(self, symbol, expiry, option_type, strike, lot, instrument):
+        return {
+            "FinInstrmTp": instrument,
+            "TckrSymb": symbol,
+            "XpryDt": expiry,
+            "OptnTp": option_type,
+            "StrkPric": strike,
+            "NewBrdLotQty": lot,
+        }
+
+    def test_builds_only_complete_monthly_candidates_and_rejects_candidate_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calendar = Path(directory) / "calendar.csv"
+            bhavcopy = Path(directory) / "bhavcopy.zip"
+            output = Path(directory) / "candidate.csv"
+            self.write_calendar(calendar, [
+                {"expiry_date": "2027-01-25", "underlying": "NIFTY", "segment": "index", "expiry_type": "monthly", "status": "listed"},
+                {"expiry_date": "2027-01-05", "underlying": "NIFTY", "segment": "index", "expiry_type": "weekly", "status": "listed"},
+                {"expiry_date": "2027-01-25", "underlying": "STOCKS", "segment": "stock", "expiry_type": "monthly", "status": "listed"},
+            ])
+            rows = []
+            for strike in (24000, 24050):
+                for option_type in ("CE", "PE"):
+                    rows.append(self.contract("NIFTY", "2027-01-25", option_type, strike, 65, "IDO"))
+                    rows.append(self.contract("NIFTY", "2027-02-23", option_type, strike, 65, "IDO"))
+            for option_type in ("CE", "PE"):
+                rows.append(self.contract("NIFTY", "2027-01-05", option_type, 24000, 65, "IDO"))
+                rows.append(self.contract("RELIANCE", "2027-01-25", option_type, 2500, 500, "STO"))
+            self.write_bhavcopy(bhavcopy, rows)
+            result = build_metadata_candidates(bhavcopy, [calendar])
+            self.assertEqual({row["symbol"] for row in result.rows}, {"NIFTY", "RELIANCE"})
+            self.assertEqual(result.skipped_weekly, 1)
+            self.assertEqual(len(result.rejected), 1)
+            self.assertEqual(result.rows[0]["verification_status"], "candidate")
+            write_metadata_candidates(result, output)
+            with self.assertRaises(ValueError):
+                load_metadata_csv(output)
+
+    def test_rejects_incomplete_chain_and_computed_calendar_date(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calendar = Path(directory) / "calendar.csv"
+            bhavcopy = Path(directory) / "bhavcopy.zip"
+            self.write_calendar(calendar, [
+                {"expiry_date": "2027-01-25", "underlying": "NIFTY", "segment": "index", "expiry_type": "monthly", "status": "computed"},
+            ])
+            self.write_bhavcopy(bhavcopy, [self.contract("NIFTY", "2027-01-25", "CE", 24000, 65, "IDO")])
+            result = build_metadata_candidates(bhavcopy, [calendar])
+            self.assertEqual(result.rows, [])
+            self.assertEqual(result.rejected[0]["reason"], "calendar date is computed, not listed")
+
+            self.write_calendar(calendar, [
+                {"expiry_date": "2027-01-25", "underlying": "NIFTY", "segment": "index", "expiry_type": "monthly", "status": "listed"},
+            ])
+            result = build_metadata_candidates(bhavcopy, [calendar])
+            self.assertEqual(result.rows, [])
+            self.assertEqual(result.rejected[0]["reason"], "listed chain is not complete two-sided CE/PE")
 
 
 class TestUnverifiedHellomohan(unittest.TestCase):

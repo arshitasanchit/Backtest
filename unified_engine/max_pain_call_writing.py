@@ -55,6 +55,9 @@ class OfficialMetadata:
 
     @classmethod
     def from_row(cls, row: Mapping) -> "OfficialMetadata":
+        verification_status = str(row.get("verification_status", "official")).strip().lower()
+        if verification_status != "official":
+            raise ValueError("metadata is not officially verified")
         raw_strikes = row["listed_strikes"]
         if isinstance(raw_strikes, str):
             values = [value for value in raw_strikes.replace(",", ";").split(";") if value.strip()]
@@ -546,6 +549,10 @@ def load_metadata_csv(path: str | Path) -> dict[ContractKey, OfficialMetadata]:
     missing = required - set(frame.columns)
     if missing:
         raise ValueError(f"metadata missing columns: {sorted(missing)}")
+    if "verification_status" in frame.columns:
+        statuses = frame["verification_status"].fillna("official").astype(str).str.strip().str.lower()
+        if (statuses != "official").any():
+            raise ValueError("candidate metadata is not officially verified")
     metadata = [OfficialMetadata.from_row(row) for _, row in frame.iterrows()]
     return {(item.symbol, item.expiry): item for item in metadata}
 
