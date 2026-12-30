@@ -269,6 +269,37 @@ class TestMaxPainCallWriting(unittest.TestCase):
         exit_by_symbol = {trade.opportunity.symbol: trade.exit_price for trade in backtest_result.trades}
         self.assertEqual(exit_by_symbol, {"NIFTY": 0.05, "RELIANCE": 0.10})
 
+    def test_research_mode_allows_unverified_snapshot_with_research_label(self):
+        frame = self.make_frame()
+        frame["verification_status"] = "unverified"
+        with self.assertRaisesRegex(NoOpportunity, "provenance"):
+            evaluate_snapshot(frame, self.metadata)
+        opportunity = evaluate_snapshot(frame, self.metadata, verification_mode="research")
+        self.assertTrue(opportunity.research_only)
+        self.assertEqual(opportunity.verification_status, "unverified")
+
+    def test_research_backtest_labels_unverified_entry_and_exit(self):
+        entry = self.make_frame()
+        entry["verification_status"] = "unverified"
+        exit_frame = self.make_exit("2026-04-28T15:16:00+05:30")
+        exit_frame["verification_status"] = "unverified"
+        strict = backtest([entry], [exit_frame], self.metadata, daily_only=False)
+        self.assertEqual(strict.summary()["total_trades"], 0)
+        self.assertFalse(strict.summary()["research_only"])
+        research = backtest(
+            [entry],
+            [exit_frame],
+            self.metadata,
+            daily_only=False,
+            verification_mode="research",
+        )
+        summary = research.summary()
+        self.assertEqual(summary["total_trades"], 1)
+        self.assertEqual(summary["verification_mode"], "research")
+        self.assertTrue(summary["research_only"])
+        self.assertEqual(summary["verification_status"], "unverified")
+        self.assertTrue(research.trades[0].opportunity.research_only)
+
 
 class TestMetadataBuilder(unittest.TestCase):
     def write_calendar(self, path, rows):
@@ -320,6 +351,9 @@ class TestMetadataBuilder(unittest.TestCase):
             write_metadata_candidates(result, output)
             with self.assertRaises(ValueError):
                 load_metadata_csv(output)
+            research = load_metadata_csv(output, verification_mode="research")
+            self.assertEqual(len(research), 2)
+            self.assertTrue(all(item.verification_status == "candidate" for item in research.values()))
 
     def test_rejects_incomplete_chain_and_computed_calendar_date(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -475,6 +509,17 @@ class TestUnverifiedSenthilKaggle(unittest.TestCase):
 
 
 class TestUniverseCli(unittest.TestCase):
+    def test_verification_mode_is_explicit_and_defaults_to_official(self):
+        import main as cli
+
+        parser = cli.build_parser()
+        arguments = ["backtest", "--entries", "entries", "--exits", "exits", "--metadata", "metadata"]
+        self.assertEqual(parser.parse_args(arguments).verification_mode, "official")
+        self.assertEqual(
+            parser.parse_args(arguments + ["--verification-mode", "research"]).verification_mode,
+            "research",
+        )
+
     def test_live_universe_iterates_every_metadata_row(self):
         import main as cli
 
