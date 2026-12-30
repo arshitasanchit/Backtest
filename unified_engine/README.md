@@ -38,7 +38,7 @@ symbol,expiry,contract_type,lot_size,segment,listed_strikes
 - `contract_type` must be `monthly`.
 - `segment` must be `INDEX_OPTIONS` or `STOCK_OPTIONS` and is used for the repository cost model.
 - `listed_strikes` is a semicolon-separated list of every officially listed strike for that contract.
-- Optional `verification_status` must be `official` when present; `candidate` and other unverified statuses are rejected by the strict loader.
+- Optional `verification_status` must be `official` when present in strict mode; `candidate` and other unverified statuses are rejected by the strict loader. Explicit research mode can load `candidate` and `unverified` rows, but labels their results accordingly.
 
 Example shape (not a complete universe or complete chain):
 
@@ -59,7 +59,13 @@ timestamp,expiry,symbol,segment,lot_size,strike,ce_oi,pe_oi,ce_bid,ce_ask,spot,f
 
 `future` may be empty when the spot fallback is used. `ce_last`, `pe_bid`, `pe_ask`, and `pe_last` are optional. Long-format files with `option_type`, `oi`, `bid`, `ask`, and `last` are also accepted.
 
-Files may contain multiple underlyings and multiple snapshots. Input rows are grouped by **symbol + expiry + timestamp** before validation, so one invalid snapshot does not hide valid snapshots in the same file. Metadata and snapshots are matched by **symbol + expiry**, so identical expiry/strike values from different underlyings do not collide. Missing OI, missing listed strikes, duplicate strikes, symbol/segment mismatches, or lot-size mismatches reject the snapshot. Missing rows are never interpreted as zero OI. A snapshot carrying `verification_status` other than `official` is rejected.
+Files may contain multiple underlyings and multiple snapshots. Input rows are grouped by **symbol + expiry + timestamp** before validation, so one invalid snapshot does not hide valid snapshots in the same file. Metadata and snapshots are matched by **symbol + expiry**, so identical expiry/strike values from different underlyings do not collide. Missing OI, missing listed strikes, duplicate strikes, symbol/segment mismatches, or lot-size mismatches reject the snapshot. Missing rows are never interpreted as zero OI. A snapshot carrying `verification_status` other than `official` is rejected in strict mode.
+
+## Verification modes
+
+- `official` is the default and remains strict: unverified metadata and snapshots are rejected.
+- `research` is explicit opt-in and permits `candidate`/`unverified` provenance for research only. It does **not** relax exact 15:00:00 IST entry, the 3–15 day window, complete listed-chain OI, quote requirements, or expiry-day exit rules.
+- Research scan/backtest output includes `verification_mode=research` and `research_only=true`; unverified inputs are labelled `verification_status=unverified`. Research results are not official validation, a validated win rate, margin approval, or a live-trading signal.
 
 ## Commands
 
@@ -86,6 +92,10 @@ python main.py scan --input /path/to/entries --metadata /path/to/official_metada
 
 # Backtest genuine entries against expiry-day exit snapshots
 python main.py backtest --entries /path/to/entries --exits /path/to/exits --metadata /path/to/official_metadata.csv --capital 100000
+
+# Explicit unverified research scan/backtest; outputs are research_only
+python main.py scan --input /path/to/entries --metadata /path/to/candidate_metadata.csv --verification-mode research
+python main.py backtest --entries /path/to/entries --exits /path/to/exits --metadata /path/to/candidate_metadata.csv --verification-mode research
 
 # Build candidate metadata from an official bhavcopy and expiry calendars
 python main.py metadata --bhavcopy /path/to/bhavcopy.zip --calendar /path/to/expiry_history.csv --calendar /path/to/expiry_upcoming.csv --output /path/to/candidate_metadata.csv
@@ -118,7 +128,7 @@ python main.py metadata \
 
 The builder uses the official bhavcopy for symbol, expiry, strike, segment, and `NewBrdLotQty`, and uses an expiry calendar only to classify monthly versus weekly contracts. It rejects missing classifications, computed-only dates, inconsistent lot sizes, and chains that are not complete two-sided CE/PE.
 
-Output rows have `verification_status=candidate`. The strict metadata loader rejects candidate rows until the metadata is officially verified; the builder does not create official proof. A calendar such as [tietiy/nse-fno-expiry-calendar](https://github.com/tietiy/nse-fno-expiry-calendar) is a third-party cross-check, not an NSE authority.
+Output rows have `verification_status=candidate`. The strict metadata loader rejects candidate rows until the metadata is officially verified; explicit `--verification-mode research` can use them only as unverified research input. The builder does not create official proof. A calendar such as [tietiy/nse-fno-expiry-calendar](https://github.com/tietiy/nse-fno-expiry-calendar) is a third-party cross-check, not an NSE authority.
 
 ## Unverified research sources
 
@@ -136,6 +146,8 @@ Output rows have `verification_status=candidate`. The strict metadata loader rej
 - It does not infer lot size, spot, future, bid, ask, or official metadata. Missing values remain `NaN`; supplied zero OI values are not validated as reported OI.
 - Strict strategy validation rejects these frames because their provenance is not officially verified.
 - A 2024 monthly audit compared 110 entry/exit files with official NSE bhavcopy. No snapshot was both contract-complete and OI-reliable; the two contract-complete May snapshots each contained 27 zero-OI errors. This source therefore does not enable a strict backtest.
+
+For any of these unverified sources, explicit research mode can evaluate only snapshots that pass every non-provenance rule. Its output remains `research_only`/`unverified`; it does not enable a strict or validated backtest.
 
 ## Tests
 

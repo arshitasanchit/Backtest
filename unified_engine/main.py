@@ -93,6 +93,7 @@ def _live_single_metadata_and_frame(args):
     symbol = args.symbol.strip().upper()
     source = DataSourceFactory.create(args.source)
     chain = source.get_option_chain(symbol, expiry_date=args.expiry)
+    mode = getattr(args, "verification_mode", "official")
     metadata = OfficialMetadata(
         expiry=pd.Timestamp(args.expiry).date(),
         lot_size=args.lot_size,
@@ -100,6 +101,7 @@ def _live_single_metadata_and_frame(args):
         contract_type=args.contract_type,
         symbol=symbol,
         segment=args.segment,
+        verification_status="unverified" if mode == "research" else "official",
     )
     return [_frame_from_chain(chain, metadata)], metadata
 
@@ -133,11 +135,14 @@ def _paper_signal(opportunity) -> dict:
         "entry_time": opportunity.entry_time,
         "exit_rule": "official monthly expiry after 15:15 IST; missing quote means no fill",
         "real_order_placed": False,
+        "verification_status": opportunity.verification_status,
+        "research_only": opportunity.research_only,
     }
 
 
 def cmd_scan(args):
     setup_logging(args.log_level)
+    mode = getattr(args, "verification_mode", "official")
     try:
         live_rejected = []
         input_paths = args.input or []
@@ -149,18 +154,20 @@ def cmd_scan(args):
             frames = []
             for input_path in input_paths:
                 frames.extend(load_chain_csv(input_path))
-            metadata = load_metadata_csv(args.metadata)
+            metadata = load_metadata_csv(args.metadata, verification_mode=mode)
         elif args.metadata:
-            metadata = load_metadata_csv(args.metadata)
+            metadata = load_metadata_csv(args.metadata, verification_mode=mode)
             frames, live_rejected = _live_universe_frames(args, metadata)
         else:
             frames, metadata = _live_single_metadata_and_frame(args)
-        result = scan_snapshots(frames, metadata)
+        result = scan_snapshots(frames, metadata, verification_mode=mode)
         result.rejected.extend(live_rejected)
         daily = best_daily_opportunities(result.opportunities)
         daily_by_symbol = best_daily_by_symbol(result.opportunities)
         payload = {
             "strategy": "max_pain_call_writing",
+            "verification_mode": mode,
+            "research_only": mode == "research",
             "scope": "all supplied Indian underlying monthly-option snapshots; no live orders are placed",
             "ranking": "highest net entry credit after entry costs; not an exit-P&L forecast",
             "best_daily": [_opportunity_dict(item) for item in daily],
@@ -168,6 +175,8 @@ def cmd_scan(args):
             "opportunities": [] if args.best_only else [_opportunity_dict(item) for item in result.opportunities],
             "rejected": result.rejected,
         }
+        if mode == "research":
+            payload["note"] = "research_only: unverified provenance is allowed; results are not officially validated"
         if args.paper:
             payload["paper_trades"] = [_paper_signal(item) for item in daily]
         _print_json(payload)
@@ -177,8 +186,9 @@ def cmd_scan(args):
 
 
 def cmd_backtest(args):
+    mode = getattr(args, "verification_mode", "official")
     try:
-        metadata = load_metadata_csv(args.metadata)
+        metadata = load_metadata_csv(args.metadata, verification_mode=mode)
         entries = load_chain_csv(args.entries)
         exits = load_chain_csv(args.exits)
         result = backtest(
@@ -187,13 +197,18 @@ def cmd_backtest(args):
             metadata,
             initial_capital=args.capital,
             daily_only=not args.all_entries,
+            verification_mode=mode,
         )
         payload = {
             "summary": result.summary(),
             "trades": [asdict(trade) for trade in result.trades],
             "unclosed": [_opportunity_dict(item) for item in result.unclosed],
+            "verification_mode": mode,
+            "research_only": mode == "research",
             "note": "open positions are not force-closed; margin is not estimated without an official/broker margin value",
         }
+        if mode == "research":
+            payload["note"] += "; research_only results are not officially validated"
         _print_json(payload)
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -210,7 +225,7 @@ def cmd_metadata(args):
             "skipped_weekly": result.skipped_weekly,
             "rejected": result.rejected,
             "verification_status": "candidate",
-            "note": "candidate rows are rejected by the strict loader until officially verified",
+            "note": "candidate rows are rejected by the strict loader; explicit research mode may use them as unverified",
         })
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -328,6 +343,12 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--contract-type", choices=["monthly"], help="required for single live scan")
     scan.add_argument("--lot-size", type=int, help="official lot size for single live scan")
     scan.add_argument("--segment", choices=["INDEX_OPTIONS", "STOCK_OPTIONS"], help="required for single live scan")
+    scan.add_argument(
+        "--verification-mode",
+        choices=["official", "research"],
+        default="official",
+        help="research allows candidate/unverified provenance and labels outputs research_only",
+    )
     scan.add_argument("--best-only", action="store_true")
     scan.add_argument("--paper", action="store_true", help="emit paper entry signals only; never places orders")
     scan.set_defaults(func=cmd_scan)
@@ -343,6 +364,12 @@ def build_parser() -> argparse.ArgumentParser:
     backtest_parser.add_argument("--exits", required=True)
     backtest_parser.add_argument("--metadata", required=True)
     backtest_parser.add_argument("--capital", type=float, default=100000.0)
+    backtest_parser.add_argument(
+        "--verification-mode",
+        choices=["official", "research"],
+        default="official",
+        help="research allows candidate/unverified provenance and labels outputs research_only",
+    )
     backtest_parser.add_argument("--all-entries", action="store_true")
     backtest_parser.set_defaults(func=cmd_backtest)
 

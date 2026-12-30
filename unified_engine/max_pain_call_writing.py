@@ -16,6 +16,21 @@ ENTRY_TIME = time(15, 0, 0)
 EXIT_TIME = time(15, 15, 0)
 STRATEGY_NAME = "max_pain_call_writing"
 ContractKey = tuple[str, date]
+VERIFICATION_MODES = {"official", "research"}
+RESEARCH_VERIFICATION_STATUSES = {"official", "candidate", "unverified"}
+
+
+def _normalize_verification_mode(mode: str) -> str:
+    normalized = str(mode).strip().lower()
+    if normalized not in VERIFICATION_MODES:
+        raise ValueError("verification mode must be official or research")
+    return normalized
+
+
+def _frame_statuses(frame: pd.DataFrame) -> set[str]:
+    if "verification_status" not in frame.columns:
+        return set()
+    return set(frame["verification_status"].dropna().astype(str).str.strip().str.lower())
 
 
 @dataclass(frozen=True)
@@ -26,6 +41,7 @@ class OfficialMetadata:
     contract_type: str = "monthly"
     symbol: str = "NIFTY"
     segment: str = "INDEX_OPTIONS"
+    verification_status: str = "official"
 
     def __post_init__(self):
         expiry_timestamp = pd.Timestamp(self.expiry)
@@ -36,6 +52,11 @@ class OfficialMetadata:
         symbol = str(self.symbol).strip().upper()
         contract_type = str(self.contract_type).strip().lower()
         segment = str(self.segment).strip().upper()
+        verification_status = str(self.verification_status).strip().lower()
+        if not verification_status or verification_status == "nan":
+            verification_status = "official"
+        if verification_status not in RESEARCH_VERIFICATION_STATUSES:
+            raise ValueError("unsupported metadata verification status")
         if not symbol:
             raise ValueError("underlying symbol is required")
         if contract_type != "monthly":
@@ -52,11 +73,18 @@ class OfficialMetadata:
         object.__setattr__(self, "symbol", symbol)
         object.__setattr__(self, "contract_type", contract_type)
         object.__setattr__(self, "segment", segment)
+        object.__setattr__(self, "verification_status", verification_status)
 
     @classmethod
-    def from_row(cls, row: Mapping) -> "OfficialMetadata":
-        verification_status = str(row.get("verification_status", "official")).strip().lower()
-        if verification_status != "official":
+    def from_row(cls, row: Mapping, verification_mode: str = "official") -> "OfficialMetadata":
+        mode = _normalize_verification_mode(verification_mode)
+        raw_status = row.get("verification_status", "official")
+        verification_status = "official" if pd.isna(raw_status) else str(raw_status).strip().lower()
+        if not verification_status:
+            verification_status = "official"
+        if verification_status not in RESEARCH_VERIFICATION_STATUSES:
+            raise ValueError("unsupported metadata verification status")
+        if mode == "official" and verification_status != "official":
             raise ValueError("metadata is not officially verified")
         raw_strikes = row["listed_strikes"]
         if isinstance(raw_strikes, str):
@@ -70,6 +98,7 @@ class OfficialMetadata:
             contract_type=str(row["contract_type"]).strip().lower(),
             symbol=str(row["symbol"]).strip().upper(),
             segment=str(row["segment"]).strip().upper(),
+            verification_status=verification_status,
         )
 
 
@@ -104,6 +133,8 @@ class Opportunity:
     gross_entry_credit: float
     entry_cost: float
     net_entry_credit: float
+    verification_status: str = "official"
+    research_only: bool = False
 
     @property
     def entry_date(self) -> date:
@@ -131,6 +162,9 @@ class BacktestResult:
     trades: list[Trade] = field(default_factory=list)
     unclosed: list[Opportunity] = field(default_factory=list)
     initial_capital: float = 100000.0
+    verification_mode: str = "official"
+    research_only: bool = False
+    verification_status: str = "official"
 
     def summary(self) -> dict:
         pnl = [trade.net_pnl for trade in self.trades]
@@ -150,6 +184,9 @@ class BacktestResult:
         )
         return {
             "strategy": STRATEGY_NAME,
+            "verification_mode": self.verification_mode,
+            "research_only": self.research_only,
+            "verification_status": self.verification_status,
             "symbols": symbols,
             "total_trades": len(self.trades),
             "winning_trades": len(winners),
@@ -206,7 +243,7 @@ def _pivot_long_frame(frame: pd.DataFrame) -> pd.DataFrame:
     for keys, group in frame.groupby(["timestamp", "expiry", "strike"], dropna=False):
         timestamp, expiry, strike = keys
         row = {"timestamp": timestamp, "expiry": expiry, "strike": strike}
-        for column in ("symbol", "segment", "spot", "future", "lot_size"):
+        for column in ("symbol", "segment", "spot", "future", "lot_size", "verification_status"):
             if column in group.columns:
                 values = group[column].dropna().unique()
                 if len(values) > 1:
@@ -308,7 +345,12 @@ def calculate_max_pain(
     )
 
 
-def _validate_snapshot(frame: pd.DataFrame, metadata: OfficialMetadata) -> tuple[pd.DataFrame, datetime]:
+def _validate_snapshot(
+    frame: pd.DataFrame,
+    metadata: OfficialMetadata,
+    verification_mode: str = "official",
+) -> tuple[pd.DataFrame, datetime]:
+    mode = _normalize_verification_mode(verification_mode)
     df = normalize_chain(frame)
     if not {"timestamp", "expiry", "symbol"}.issubset(df.columns):
         raise ValueError("snapshot requires timestamp, expiry and symbol")
@@ -323,10 +365,14 @@ def _validate_snapshot(frame: pd.DataFrame, metadata: OfficialMetadata) -> tuple
         segments = set(df["segment"].dropna().astype(str).str.upper())
         if segments != {metadata.segment}:
             raise NoOpportunity("snapshot segment does not match official metadata")
-    if "verification_status" in df.columns and df["verification_status"].notna().any():
-        statuses = set(df["verification_status"].dropna().astype(str).str.strip().str.lower())
-        if statuses != {"official"}:
+    statuses = _frame_statuses(df)
+    if mode == "official":
+        if metadata.verification_status != "official":
+            raise NoOpportunity("metadata provenance is not officially verified")
+        if statuses and statuses != {"official"}:
             raise NoOpportunity("snapshot provenance is not officially verified")
+    elif not statuses.issubset(RESEARCH_VERIFICATION_STATUSES):
+        raise NoOpportunity("snapshot has unsupported verification status")
     if timestamp.time() != ENTRY_TIME or timestamp.microsecond:
         raise NoOpportunity("entry must be exactly 15:00:00 IST")
     days_to_expiry = (expiry - timestamp.date()).days
@@ -356,8 +402,10 @@ def evaluate_snapshot(
     frame: pd.DataFrame,
     metadata: OfficialMetadata,
     entry_price_column: str = "ce_bid",
+    verification_mode: str = "official",
 ) -> Opportunity:
-    df, timestamp = _validate_snapshot(frame, metadata)
+    mode = _normalize_verification_mode(verification_mode)
+    df, timestamp = _validate_snapshot(frame, metadata, mode)
     reference_name, reference_price = _atm_reference(df)
     pain = calculate_max_pain(df, reference_price, window=12, reference_name=reference_name)
     target = pain.max_pain_strike * 1.05
@@ -380,6 +428,10 @@ def evaluate_snapshot(
         price=entry_price,
         quantity=quantity,
     ).total
+    statuses = _frame_statuses(df)
+    unverified = metadata.verification_status != "official" or any(
+        status != "official" for status in statuses
+    )
     return Opportunity(
         symbol=metadata.symbol,
         segment=metadata.segment,
@@ -399,6 +451,8 @@ def evaluate_snapshot(
         gross_entry_credit=gross_credit,
         entry_cost=entry_cost,
         net_entry_credit=gross_credit - entry_cost,
+        verification_status="unverified" if unverified else "official",
+        research_only=mode == "research",
     )
 
 
@@ -432,7 +486,12 @@ def _snapshot_groups(frame: pd.DataFrame) -> list[tuple[dict, pd.DataFrame]]:
     return groups
 
 
-def scan_snapshots(frames: Iterable[pd.DataFrame], metadata) -> ScanResult:
+def scan_snapshots(
+    frames: Iterable[pd.DataFrame],
+    metadata,
+    verification_mode: str = "official",
+) -> ScanResult:
+    mode = _normalize_verification_mode(verification_mode)
     metadata_map = _metadata_map(metadata)
     result = ScanResult()
     for frame in frames:
@@ -452,8 +511,11 @@ def scan_snapshots(frames: Iterable[pd.DataFrame], metadata) -> ScanResult:
                 expiry = _date_value(normalized["expiry"].iloc[0])
                 key = (symbol, expiry)
                 if key not in metadata_map:
-                    raise ValueError(f"official monthly metadata is required for {symbol} {expiry}")
-                result.opportunities.append(evaluate_snapshot(normalized, metadata_map[key]))
+                    requirement = "official monthly" if mode == "official" else "monthly"
+                    raise ValueError(f"{requirement} metadata is required for {symbol} {expiry}")
+                result.opportunities.append(
+                    evaluate_snapshot(normalized, metadata_map[key], verification_mode=mode)
+                )
             except (ValueError, TypeError, KeyError) as error:
                 rejection = dict(context)
                 rejection["reason"] = str(error)
@@ -486,10 +548,17 @@ def _exit_quote(
     metadata: OfficialMetadata,
     strike: float,
     exit_price_column: str,
+    verification_mode: str = "official",
 ) -> Optional[tuple[datetime, float]]:
+    mode = _normalize_verification_mode(verification_mode)
     candidates = []
     for frame in frames:
         df = normalize_chain(frame)
+        statuses = _frame_statuses(df)
+        if mode == "official" and statuses and statuses != {"official"}:
+            continue
+        if mode == "research" and not statuses.issubset(RESEARCH_VERIFICATION_STATUSES):
+            continue
         if not {"timestamp", "expiry", "symbol"}.issubset(df.columns):
             continue
         df = df[df["symbol"].astype(str).str.strip().str.upper() == metadata.symbol]
@@ -524,17 +593,37 @@ def backtest(
     metadata,
     initial_capital: float = 100000.0,
     daily_only: bool = True,
+    verification_mode: str = "official",
 ) -> BacktestResult:
+    mode = _normalize_verification_mode(verification_mode)
     metadata_map = _metadata_map(metadata)
     entry_frames = list(entry_frames)
     exit_frames = list(exit_frames)
-    scan = scan_snapshots(entry_frames, metadata_map)
+    scan = scan_snapshots(entry_frames, metadata_map, verification_mode=mode)
     opportunities = best_daily_opportunities(scan.opportunities) if daily_only else scan.opportunities
-    result = BacktestResult(initial_capital=initial_capital)
+    unverified = any(item.verification_status != "official" for item in metadata_map.values()) or any(
+        item.verification_status != "official" for item in opportunities
+    )
+    for frame in exit_frames:
+        statuses = _frame_statuses(frame)
+        if statuses and statuses != {"official"}:
+            unverified = True
+    result = BacktestResult(
+        initial_capital=initial_capital,
+        verification_mode=mode,
+        research_only=mode == "research",
+        verification_status="unverified" if unverified else "official",
+    )
     cost_model = IndianCostModel(product=ProductType.NRML)
     for opportunity in opportunities:
         contract_metadata = metadata_map[(opportunity.symbol, opportunity.expiry)]
-        quote = _exit_quote(exit_frames, contract_metadata, opportunity.sell_strike, "ce_ask")
+        quote = _exit_quote(
+            exit_frames,
+            contract_metadata,
+            opportunity.sell_strike,
+            "ce_ask",
+            verification_mode=mode,
+        )
         if quote is None:
             result.unclosed.append(opportunity)
             continue
@@ -568,7 +657,11 @@ def backtest(
     return result
 
 
-def load_metadata_csv(path: str | Path) -> dict[ContractKey, OfficialMetadata]:
+def load_metadata_csv(
+    path: str | Path,
+    verification_mode: str = "official",
+) -> dict[ContractKey, OfficialMetadata]:
+    mode = _normalize_verification_mode(verification_mode)
     frame = pd.read_csv(path)
     required = {"symbol", "expiry", "contract_type", "lot_size", "listed_strikes", "segment"}
     missing = required - set(frame.columns)
@@ -576,9 +669,9 @@ def load_metadata_csv(path: str | Path) -> dict[ContractKey, OfficialMetadata]:
         raise ValueError(f"metadata missing columns: {sorted(missing)}")
     if "verification_status" in frame.columns:
         statuses = frame["verification_status"].fillna("official").astype(str).str.strip().str.lower()
-        if (statuses != "official").any():
+        if mode == "official" and (statuses != "official").any():
             raise ValueError("candidate metadata is not officially verified")
-    metadata = [OfficialMetadata.from_row(row) for _, row in frame.iterrows()]
+    metadata = [OfficialMetadata.from_row(row, verification_mode=mode) for _, row in frame.iterrows()]
     return {(item.symbol, item.expiry): item for item in metadata}
 
 
